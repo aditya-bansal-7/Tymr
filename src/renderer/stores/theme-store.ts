@@ -18,8 +18,8 @@ const applyTheme = (isDark: boolean): void => {
 let cleanup: (() => void) | null = null;
 
 export const useThemeStore = create<ThemeStore>()((set) => ({
-  mode: 'system',
-  isDark: false,
+  mode: 'dark',
+  isDark: true,
   error: null,
 
   init: () => {

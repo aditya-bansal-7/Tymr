@@ -81,7 +81,7 @@ export function createMainWindow(): BrowserWindow {
     frame: false,
     roundedCorners: true,
     title: 'TYMR',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e0e11' : '#f7f7f8',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101113' : '#f5f6f8',
     webPreferences: {
       // Vite bundles the preload entry to `.vite/build/preload.js`, which sits
       // next to the bundled main process file (`__dirname`).

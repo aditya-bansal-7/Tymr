@@ -4,17 +4,18 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/cn';
 
 const buttonVariants = cva(
-  'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0',
+  'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg text-[13px] font-medium transition-all duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-45 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        primary: 'bg-accent text-accent-fg shadow-xs hover:bg-accent-hover',
+        primary:
+          'bg-accent text-accent-fg font-semibold shadow-xs hover:bg-accent-hover',
         secondary:
-          'border border-border bg-surface text-fg shadow-xs hover:bg-surface-subtle',
+          'border border-border bg-surface text-fg shadow-xs hover:border-border-strong hover:bg-surface-hover',
         outline:
-          'border border-border-strong bg-transparent text-fg hover:bg-surface-subtle',
-        ghost: 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
-        subtle: 'bg-surface-subtle text-fg hover:bg-border/70',
+          'border border-border-strong bg-transparent text-fg hover:bg-surface-hover',
+        ghost: 'text-fg-muted hover:bg-surface-hover hover:text-fg',
+        subtle: 'bg-surface-subtle text-fg hover:bg-surface-hover',
         danger:
           'bg-danger text-white shadow-xs hover:bg-danger/90 dark:text-[#1a0d0d]',
         'danger-ghost':

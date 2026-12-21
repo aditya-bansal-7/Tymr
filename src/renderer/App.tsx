@@ -25,10 +25,12 @@ import { TaskCreateDialog } from './features/tasks/TaskCreateDialog';
 import { TaskDetailPanel } from './features/tasks/TaskDetailPanel';
 import { DashboardView } from './features/views/DashboardView';
 import { StatusListView } from './features/views/StatusListView';
+import { UpcomingView } from './features/views/UpcomingView';
 import { ProjectsView } from './features/views/ProjectsView';
 import { ProjectView } from './features/views/ProjectView';
 import { ReportsView } from './features/views/ReportsView';
 import { SettingsView } from './features/views/SettingsView';
+import { FocusModeView } from './features/focus/FocusModeView';
 import { Button } from './components/ui/button';
 import { Skeleton } from './components/ui/skeleton';
 import { Toaster } from './components/ui/toaster';
@@ -134,6 +136,7 @@ export function App() {
 
   const [view, setView] = useState<AppView>({ kind: 'dashboard' });
   const [collapsed, setCollapsed] = useState(false);
+  const [focusModeOpen, setFocusModeOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [editSignal, setEditSignal] = useState(0);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -437,6 +440,29 @@ export function App() {
     toast.success('Task deleted', { description: target.title });
   }, [deleteTarget]);
 
+  const handleCompleteInFocusMode = useCallback(async (taskId: string) => {
+    const title = useTaskStore
+      .getState()
+      .tasks.find((task) => task.id === taskId)?.title;
+    await useTaskStore.getState().toggleTask(taskId, true);
+    const store = useTimerStore.getState();
+    if (store.focus.nextTask) {
+      await store.focusNext();
+    } else {
+      await store.focusComplete();
+    }
+    toast.success('Task completed', { description: title });
+  }, []);
+
+  const handleSkipInFocusMode = useCallback(async () => {
+    await useTimerStore.getState().focusNext();
+  }, []);
+
+  const handleStopInFocusMode = useCallback(async () => {
+    await useTimerStore.getState().focusComplete();
+    setFocusModeOpen(false);
+  }, []);
+
   const handleReorder = useCallback(
     async (status: TaskStatus, orderedIds: string[]) => {
       await useTaskStore.getState().reorderTasks(status, orderedIds);
@@ -506,6 +532,7 @@ export function App() {
           onFocusTask={requestTaskFocus}
           onFocusList={requestListFocus}
           onOpenFocusWindow={() => void openFocusWindow()}
+          onOpenFocusMode={() => setFocusModeOpen(true)}
           onCreate={handleCreate}
           onMove={handleMove}
           onDelete={handleDeleteRequest}
@@ -533,6 +560,21 @@ export function App() {
           onDelete={handleDeleteRequest}
           onReorder={handleReorder}
           onNewTask={() => openCreateDialog()}
+        />
+      );
+    }
+    if (view.kind === 'upcoming') {
+      return (
+        <UpcomingView
+          tasks={tasks}
+          projects={projects}
+          focus={focus}
+          onOpenTask={handleOpenTask}
+          onToggle={handleToggle}
+          onFocusTask={requestTaskFocus}
+          onCreate={handleCreate}
+          onMove={handleMove}
+          onDelete={handleDeleteRequest}
         />
       );
     }
@@ -592,17 +634,20 @@ export function App() {
           projects={projects}
           tasks={tasks}
           focus={focus}
+          onOpenFocusMode={() => setFocusModeOpen(true)}
           onOpenFocusWindow={() => void openFocusWindow()}
           onFocusPauseResume={() => void handlePauseResume()}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="tymr-workspace-bg flex min-w-0 flex-1 flex-col">
           <TopBar
             title={title}
             isDark={isDark}
+            liveFocus={liveFocus}
             onToggleTheme={() => void toggleTheme()}
             onOpenSearch={() => setCommandOpen(true)}
             onNewTask={() => openCreateDialog()}
+            onOpenFocusMode={() => setFocusModeOpen(true)}
           />
 
           <div className="flex min-h-0 flex-1">
@@ -612,6 +657,7 @@ export function App() {
                   <div className="mb-5">
                     <ActiveFocusBanner
                       focus={focus}
+                      onOpenFocusMode={() => setFocusModeOpen(true)}
                       onOpenFocusWindow={() => void openFocusWindow()}
                       onPauseResume={() => void handlePauseResume()}
                     />
@@ -745,6 +791,27 @@ export function App() {
         </AlertDialog>
 
         <Toaster />
+
+        {focusModeOpen ? (
+          <FocusModeView
+            tasks={tasks}
+            projects={projects}
+            focus={focus}
+            onExit={() => setFocusModeOpen(false)}
+            onCollapseToFloat={() => {
+              setFocusModeOpen(false);
+              void openFocusWindow();
+            }}
+            onStartTask={requestTaskFocus}
+            onStartTodayList={() =>
+              requestListFocus('status', 'today', 'Today')
+            }
+            onPauseResume={() => void handlePauseResume()}
+            onCompleteTask={(taskId) => void handleCompleteInFocusMode(taskId)}
+            onSkipNext={() => void handleSkipInFocusMode()}
+            onStopSession={() => void handleStopInFocusMode()}
+          />
+        ) : null}
       </div>
     </TooltipProvider>
   );

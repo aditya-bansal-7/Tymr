@@ -14,11 +14,13 @@ export function getThemeState(): ThemeState {
   };
 }
 
-/** Restores the persisted theme preference (defaults to the OS setting). */
+/** Restores the persisted theme preference (defaults to dark). */
 export function initTheme(settings: SettingsRepository): ThemeState {
   const stored = settings.get(THEME_KEY);
   if (isThemeMode(stored)) {
     nativeTheme.themeSource = stored;
+  } else {
+    nativeTheme.themeSource = 'dark';
   }
   return getThemeState();
 }

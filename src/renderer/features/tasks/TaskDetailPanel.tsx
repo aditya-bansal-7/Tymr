@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   CheckCircle2,
   Clock,
+  PanelRightClose,
   Play,
   RotateCcw,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   STATUS_LABELS,
@@ -130,21 +130,21 @@ export function TaskDetailPanel({
 
   return (
     <aside
-      className="flex h-full w-[360px] shrink-0 animate-[tymr-panel-in_180ms_cubic-bezier(0.16,1,0.3,1)] flex-col border-l border-border bg-surface"
+      className="flex h-full w-[332px] shrink-0 animate-[tymr-panel-in_180ms_cubic-bezier(0.16,1,0.3,1)] flex-col border-l border-border bg-sidebar"
       aria-label="Task details"
     >
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border pl-4 pr-2">
-        <span className="text-[12px] font-semibold uppercase tracking-wider text-fg-subtle">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border-subtle pl-4 pr-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
           Task details
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-          aria-label="Close task details"
-          title="Close"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          aria-label="Collapse task details"
+          title="Close details"
         >
-          <X className="h-4 w-4" />
+          <PanelRightClose className="h-4 w-4" />
         </button>
       </div>
 
@@ -158,22 +158,22 @@ export function TaskDetailPanel({
             onKeyDown={handleTitleKeyDown}
             aria-label="Task title"
             maxLength={500}
-            className="-mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 py-1 text-[17px] font-semibold leading-snug tracking-tight text-fg outline-none transition-colors hover:bg-surface-subtle/60 focus:bg-surface-subtle/70 focus:ring-2 focus:ring-ring/30"
+            className="-mx-2 w-[calc(100%+1rem)] rounded-lg bg-transparent px-2 py-1 text-[16px] font-semibold leading-snug tracking-tight text-fg outline-none transition-colors hover:bg-surface-hover/50 focus:bg-surface focus:ring-2 focus:ring-ring/25"
           />
           <Textarea
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             onBlur={saveDescription}
-            placeholder="Add a description…"
+            placeholder="Add context, links, or acceptance criteria…"
             aria-label="Task description"
             rows={3}
-            className="mt-2 min-h-[68px] resize-y border-transparent bg-surface-subtle/40 text-[13px] shadow-none focus-visible:border-border-strong focus-visible:bg-surface"
+            className="mt-2 min-h-[68px] resize-y border-border-subtle bg-surface/60 text-[12.5px] shadow-none focus-visible:border-border-strong focus-visible:bg-surface"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+        <div className="grid grid-cols-2 gap-x-2.5 gap-y-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-fg-subtle">Status</label>
+            <label className="text-[11px] font-medium text-fg-subtle">List</label>
             <Select
               value={task.status}
               onValueChange={(value) =>
@@ -271,17 +271,19 @@ export function TaskDetailPanel({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.currentTarget.blur();
               }}
-              className="h-8 text-[12.5px]"
+              className="h-8 text-[12.5px] tabular-nums"
             />
           </div>
 
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-fg-subtle">Tracked time</span>
-            <div className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-subtle/40 px-2.5 text-[12.5px] text-fg">
+            <span className="text-[11px] font-medium text-fg-subtle">Tracked</span>
+            <div className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-[12.5px] text-fg">
               <Clock className="h-3.5 w-3.5 text-fg-subtle" />
-              <span className="font-medium">{formatMinutes(task.actual_duration)}</span>
+              <span className="font-medium tabular-nums">
+                {formatMinutes(task.actual_duration)}
+              </span>
               {isFocusingThisTask ? (
-                <span className="text-[11px] text-accent">
+                <span className="tabular-nums text-[11px] text-accent">
                   +{formatDurationMs(focus.elapsedTime)}
                 </span>
               ) : null}
@@ -306,7 +308,7 @@ export function TaskDetailPanel({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-border p-3">
+      <div className="flex shrink-0 items-center gap-2 border-t border-border-subtle p-3">
         {isDone ? (
           <Button
             variant="primary"
@@ -325,8 +327,8 @@ export function TaskDetailPanel({
               className="h-8 flex-1"
               onClick={() => void onFocus(task, context ?? null)}
             >
-              <Play />
-              Start focus
+              <Play className="fill-current" />
+              {isFocusingThisTask ? 'Open timer' : 'Start focus'}
             </Button>
             <Button
               variant="secondary"
@@ -335,7 +337,7 @@ export function TaskDetailPanel({
               onClick={() => void onToggle(task.id, true)}
             >
               <CheckCircle2 />
-              Complete
+              Done
             </Button>
           </>
         )}

@@ -10,28 +10,33 @@ export interface PriorityMeta {
   label: string;
   dot: string;
   text: string;
+  badge: string;
 }
 
 export const PRIORITY_META: Record<TaskPriority, PriorityMeta> = {
   low: {
     label: 'Low',
-    dot: 'bg-sky-500',
-    text: 'text-sky-600 dark:text-sky-400',
+    dot: 'bg-blue',
+    text: 'text-blue',
+    badge: 'border-blue/20 bg-blue/10 text-blue',
   },
   medium: {
     label: 'Medium',
-    dot: 'bg-amber-500',
-    text: 'text-amber-600 dark:text-amber-400',
+    dot: 'bg-lilac',
+    text: 'text-lilac',
+    badge: 'border-lilac/20 bg-lilac/10 text-lilac',
   },
   high: {
     label: 'High',
-    dot: 'bg-orange-500',
-    text: 'text-orange-600 dark:text-orange-400',
+    dot: 'bg-orange',
+    text: 'text-orange',
+    badge: 'border-orange/25 bg-orange/10 text-orange',
   },
   urgent: {
     label: 'Urgent',
-    dot: 'bg-red-500',
-    text: 'text-red-600 dark:text-red-400',
+    dot: 'bg-danger',
+    text: 'text-danger',
+    badge: 'border-danger/25 bg-danger/10 text-danger',
   },
 };
 
@@ -50,13 +55,13 @@ export const STATUS_META: Record<
   },
   backlog: {
     label: STATUS_LABELS.backlog,
-    text: 'text-fg-muted',
-    dot: 'bg-slate-400',
+    text: 'text-lilac',
+    dot: 'bg-lilac',
   },
   this_week: {
     label: STATUS_LABELS.this_week,
-    text: 'text-blue-600 dark:text-blue-400',
-    dot: 'bg-blue-500',
+    text: 'text-blue',
+    dot: 'bg-blue',
   },
   today: {
     label: STATUS_LABELS.today,
@@ -71,12 +76,12 @@ export const STATUS_META: Record<
 };
 
 export const PROJECT_COLORS = [
-  '#5b5bd6',
-  '#3b82f6',
-  '#0ea5e9',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#ec4899',
-  '#8b5cf6',
+  '#B8F36B',
+  '#83B8F5',
+  '#C6A7F7',
+  '#F3B66B',
+  '#F07878',
+  '#5eead4',
+  '#93c5fd',
+  '#f472b6',
 ] as const;

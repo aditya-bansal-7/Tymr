@@ -100,7 +100,7 @@ export function createFocusWindow(): BrowserWindow {
     hasShadow: true,
     roundedCorners: true,
     title: 'TYMR Focus',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16161a' : '#ffffff',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141619' : '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

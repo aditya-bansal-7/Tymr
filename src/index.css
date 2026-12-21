@@ -3,24 +3,34 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui,
-    -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace,
-    monospace;
+  --font-sans: "Inter", "Geist", "Segoe UI Variable Text", "Segoe UI",
+    ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas,
+    ui-monospace, monospace;
 
   --color-canvas: var(--canvas);
+  --color-workspace: var(--workspace);
+  --color-sidebar: var(--sidebar);
   --color-surface: var(--surface);
   --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
   --color-elevated: var(--elevated);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-border-subtle: var(--border-subtle);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
+  --color-fg-disabled: var(--fg-disabled);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --color-lilac: var(--lilac);
+  --color-blue: var(--blue);
+  --color-orange: var(--orange);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -36,66 +46,87 @@
   --radius-xl: 14px;
   --radius-2xl: 18px;
 
-  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.04);
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05), 0 1px 3px 0 rgb(0 0 0 / 0.04);
-  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.08),
-    0 2px 4px -2px rgb(0 0 0 / 0.04);
-  --shadow-lg: 0 12px 32px -8px rgb(0 0 0 / 0.16),
-    0 4px 12px -4px rgb(0 0 0 / 0.08);
-  --shadow-popover: 0 10px 30px -8px rgb(0 0 0 / 0.18),
-    0 2px 8px -2px rgb(0 0 0 / 0.08);
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.16);
+  --shadow-sm: 0 2px 6px -1px rgb(0 0 0 / 0.24),
+    0 1px 2px -1px rgb(0 0 0 / 0.14);
+  --shadow-md: 0 8px 20px -4px rgb(0 0 0 / 0.34),
+    0 2px 6px -2px rgb(0 0 0 / 0.18);
+  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.45),
+    0 4px 12px -4px rgb(0 0 0 / 0.22);
+  --shadow-popover: 0 14px 36px -8px rgb(0 0 0 / 0.56),
+    0 4px 12px -2px rgb(0 0 0 / 0.28);
 }
 
 :root {
   color-scheme: light;
-  --canvas: #f6f6f7;
+  --canvas: #f5f6f8;
+  --workspace: #f8f9fb;
+  --sidebar: #f0f2f5;
   --surface: #ffffff;
-  --surface-subtle: #f1f1f3;
+  --surface-subtle: #f1f3f6;
+  --surface-hover: #eaecef;
+  --surface-active: #eef6e4;
   --elevated: #ffffff;
-  --border: #e7e7ea;
-  --border-strong: #d6d6dc;
-  --fg: #17171a;
-  --fg-muted: #62626d;
-  --fg-subtle: #94949f;
-  --accent: #5b5bd6;
-  --accent-hover: #4b4bc2;
+  --border: rgba(16, 17, 19, 0.085);
+  --border-strong: rgba(16, 17, 19, 0.15);
+  --border-subtle: rgba(16, 17, 19, 0.05);
+  --fg: #141619;
+  --fg-muted: #52525b;
+  --fg-subtle: #71717a;
+  --fg-disabled: #a1a1aa;
+  --accent: #4d8f12;
+  --accent-hover: #3f780d;
   --accent-fg: #ffffff;
-  --accent-soft: #eeeefb;
+  --accent-soft: rgba(77, 143, 18, 0.1);
+  --accent-border: rgba(77, 143, 18, 0.25);
+  --lilac: #8b5cf6;
+  --blue: #2563eb;
+  --orange: #d97706;
   --success: #15803d;
-  --success-soft: #e8f6ed;
+  --success-soft: rgba(21, 128, 61, 0.1);
   --warning: #b45309;
-  --warning-soft: #fdf3e2;
+  --warning-soft: rgba(180, 83, 9, 0.1);
   --danger: #dc2626;
-  --danger-soft: #fdecec;
-  --ring: #5b5bd6;
-  --overlay: rgb(15 15 20 / 0.32);
-  --scrollbar-thumb: #d4d4da;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --ring: #4d8f12;
+  --overlay: rgba(16, 17, 19, 0.36);
+  --scrollbar-thumb: rgba(16, 17, 19, 0.18);
 }
 
 :root.dark {
   color-scheme: dark;
-  --canvas: #0e0e11;
-  --surface: #16161a;
-  --surface-subtle: #1c1c22;
-  --elevated: #1d1d23;
-  --border: #27272f;
-  --border-strong: #383842;
-  --fg: #f2f2f4;
-  --fg-muted: #a0a0ab;
-  --fg-subtle: #6c6c78;
-  --accent: #818cf8;
-  --accent-hover: #9aa2fa;
-  --accent-fg: #0d0d12;
-  --accent-soft: rgb(129 140 248 / 0.14);
-  --success: #4ade80;
-  --success-soft: rgb(74 222 128 / 0.12);
-  --warning: #fbbf24;
-  --warning-soft: rgb(251 191 36 / 0.12);
-  --danger: #f87171;
-  --danger-soft: rgb(248 113 113 / 0.12);
-  --ring: #818cf8;
-  --overlay: rgb(0 0 0 / 0.55);
-  --scrollbar-thumb: #33333d;
+  --canvas: #101113;
+  --workspace: #121417;
+  --sidebar: #141619;
+  --surface: #1a1c20;
+  --surface-subtle: #202328;
+  --surface-hover: #272b30;
+  --surface-active: #2a3028;
+  --elevated: #202328;
+  --border: rgba(255, 255, 255, 0.065);
+  --border-strong: rgba(255, 255, 255, 0.11);
+  --border-subtle: rgba(255, 255, 255, 0.045);
+  --fg: #f4f4f5;
+  --fg-muted: #a1a1aa;
+  --fg-subtle: #71717a;
+  --fg-disabled: #52525b;
+  --accent: #b8f36b;
+  --accent-hover: #c8ff83;
+  --accent-fg: #0d1206;
+  --accent-soft: rgba(184, 243, 107, 0.1);
+  --accent-border: rgba(184, 243, 107, 0.22);
+  --lilac: #c6a7f7;
+  --blue: #83b8f5;
+  --orange: #f3b66b;
+  --success: #b8f36b;
+  --success-soft: rgba(184, 243, 107, 0.1);
+  --warning: #f3b66b;
+  --warning-soft: rgba(243, 182, 107, 0.12);
+  --danger: #f07878;
+  --danger-soft: rgba(240, 120, 120, 0.12);
+  --ring: #b8f36b;
+  --overlay: rgba(0, 0, 0, 0.65);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
 }
 
 @layer base {
@@ -141,12 +172,12 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--accent) 24%, transparent);
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
   }
 
   ::-webkit-scrollbar-track {
@@ -190,6 +221,43 @@
 
   .scrollbar-none::-webkit-scrollbar {
     display: none;
+  }
+
+  .tymr-workspace-bg {
+    background:
+      radial-gradient(
+        820px 440px at 6% -8%,
+        rgba(184, 243, 107, 0.042),
+        transparent 62%
+      ),
+      linear-gradient(180deg, var(--workspace) 0%, var(--canvas) 100%);
+  }
+
+  :root:not(.dark) .tymr-workspace-bg {
+    background: linear-gradient(180deg, var(--workspace) 0%, var(--canvas) 100%);
+  }
+
+  .tymr-focus-bg {
+    background:
+      radial-gradient(
+        680px 420px at 50% 18%,
+        rgba(184, 243, 107, 0.06),
+        transparent 65%
+      ),
+      radial-gradient(
+        520px 360px at 50% 85%,
+        rgba(131, 184, 245, 0.03),
+        transparent 70%
+      ),
+      #0c0d0f;
+  }
+
+  :root:not(.dark) .tymr-focus-bg {
+    background: linear-gradient(180deg, #ffffff 0%, #f5f6f8 100%);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -248,12 +316,6 @@
   }
 }
 
-/*
- * Enter transitions only. Radix Presence keeps an element mounted until its
- * closing CSS animation fires `animationend`; when the window is occluded or
- * hidden (e.g. minimised to the tray) that event can stall, leaving an
- * invisible overlay that swallows clicks. Closing is therefore immediate.
- */
 .overlay-anim[data-state="open"] {
   animation: tymr-fade-in 140ms ease-out;
 }

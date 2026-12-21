@@ -1,12 +1,13 @@
 import type { DragEvent } from 'react';
 import {
   CalendarDays,
+  CheckCircle2,
   Clock,
   GripVertical,
   MoreHorizontal,
+  Play,
   Timer,
   Trash2,
-  CheckCircle2,
 } from 'lucide-react';
 import {
   STATUS_LABELS,
@@ -73,6 +74,7 @@ export function TaskRow({
   const hasMeta =
     Boolean(project) ||
     Boolean(task.due_date) ||
+    Boolean(task.scheduled_start_time) ||
     task.priority !== 'medium' ||
     Boolean(task.estimated_duration) ||
     (task.actual_duration ?? 0) > 0 ||
@@ -86,15 +88,22 @@ export function TaskRow({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       className={cn(
-        'group relative flex items-center gap-2 px-2.5 py-2.5 transition-colors duration-150 sm:px-3',
-        isOver ? 'bg-accent-soft/70' : 'hover:bg-surface-subtle/50',
+        'group relative flex items-center gap-2.5 border-b border-border-subtle px-2.5 py-2.5 transition-colors duration-150 last:border-b-0 sm:px-3.5',
+        isOver ? 'bg-surface-active/80' : 'hover:bg-surface-hover/50',
         isDragging && 'opacity-40',
-        isFocusing && 'bg-accent-soft/40',
+        isFocusing && 'bg-surface-active/70',
       )}
     >
+      {isFocusing ? (
+        <span
+          className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-accent"
+          aria-hidden="true"
+        />
+      ) : null}
+
       {draggable ? (
         <span
-          className="flex h-6 w-4 shrink-0 cursor-grab items-center justify-center text-fg-subtle/60 transition-colors group-hover:text-fg-subtle active:cursor-grabbing"
+          className="flex h-6 w-3.5 shrink-0 cursor-grab items-center justify-center text-fg-disabled opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
           aria-hidden="true"
           title="Drag to reorder"
         >
@@ -107,7 +116,7 @@ export function TaskRow({
         onCheckedChange={(checked) => void onToggle(task.id, checked === true)}
         aria-label={`Mark "${task.title}" as ${isDone ? 'not done' : 'done'}`}
         className={cn(
-          'rounded-full',
+          'h-[17px] w-[17px] rounded-full transition-transform duration-150 active:scale-90',
           !isDone && 'hover:border-accent',
         )}
       />
@@ -120,22 +129,36 @@ export function TaskRow({
         <span
           className={cn(
             'block truncate text-[13.5px] font-medium leading-snug transition-colors duration-200',
-            isDone ? 'text-fg-subtle line-through decoration-fg-subtle/60' : 'text-fg',
+            isDone
+              ? 'text-fg-disabled line-through decoration-fg-disabled/70'
+              : 'text-fg',
           )}
           title={task.title}
         >
           {task.title}
         </span>
+
         {hasMeta ? (
           <span className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-none text-fg-subtle">
+            {task.priority !== 'medium' ? (
+              <span className={cn('inline-flex items-center gap-1 font-medium', priority.text)}>
+                <span className={cn('h-1.5 w-1.5 rounded-full', priority.dot)} />
+                {priority.label}
+              </span>
+            ) : null}
             {project ? (
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-fg-muted">
                 <span
                   className="h-1.5 w-1.5 rounded-full"
                   style={{ backgroundColor: project.color }}
                   aria-hidden="true"
                 />
                 {project.name}
+              </span>
+            ) : null}
+            {task.scheduled_start_time ? (
+              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-blue">
+                {task.scheduled_start_time}
               </span>
             ) : null}
             {task.due_date ? (
@@ -149,22 +172,16 @@ export function TaskRow({
                 {formatDateLabel(task.due_date)}
               </span>
             ) : null}
-            {task.priority !== 'medium' ? (
-              <span className={cn('inline-flex items-center gap-1', priority.text)}>
-                <span className={cn('h-1.5 w-1.5 rounded-full', priority.dot)} />
-                {priority.label}
-              </span>
-            ) : null}
             {task.estimated_duration ? (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 tabular-nums">
                 <Clock className="h-3 w-3" />
                 {task.estimated_duration}m
               </span>
             ) : null}
             {(task.actual_duration ?? 0) > 0 ? (
-              <span className="inline-flex items-center gap-1 text-fg-muted">
-                <Timer className="h-3 w-3" />
-                {formatMinutes(task.actual_duration)} tracked
+              <span className="inline-flex items-center gap-1 tabular-nums text-fg-muted">
+                <Timer className="h-3 w-3 text-accent/80" />
+                {formatMinutes(task.actual_duration)}
               </span>
             ) : null}
             {isDone && task.completed_at ? (
@@ -178,7 +195,7 @@ export function TaskRow({
       </button>
 
       {isFocusing ? (
-        <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent sm:inline-flex">
+        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent sm:inline-flex">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
           Focusing
         </span>
@@ -188,11 +205,17 @@ export function TaskRow({
         <button
           type="button"
           onClick={() => void onFocus(task)}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className={cn(
+            'flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+            isFocusing
+              ? 'bg-accent text-accent-fg'
+              : 'text-fg-subtle opacity-0 hover:bg-accent-soft hover:text-accent focus-visible:opacity-100 group-hover:opacity-100',
+          )}
           aria-label={`Start focus on ${task.title}`}
           title="Start focus"
         >
-          <Timer className="h-3.5 w-3.5" />
+          <Play className="h-3 w-3 fill-current" />
+          <span className="hidden md:inline">{isFocusing ? 'Open' : 'Focus'}</span>
         </button>
       ) : null}
 
@@ -200,7 +223,7 @@ export function TaskRow({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-surface-subtle hover:text-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 group-hover:opacity-100 data-[state=open]:opacity-100"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-all hover:bg-surface-hover hover:text-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 group-hover:opacity-100 data-[state=open]:opacity-100"
             aria-label={`More actions for ${task.title}`}
           >
             <MoreHorizontal className="h-4 w-4" />

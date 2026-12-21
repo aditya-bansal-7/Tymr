@@ -3,6 +3,7 @@ import type { TaskStatus } from '../../shared/constants';
 export type AppView =
   | { kind: 'dashboard' }
   | { kind: 'status'; status: TaskStatus }
+  | { kind: 'upcoming' }
   | { kind: 'projects' }
   | { kind: 'project'; projectId: string }
   | { kind: 'reports' }
@@ -15,8 +16,9 @@ export const viewKey = (view: AppView): string => {
 };
 
 export const VIEW_TITLES: Record<AppView['kind'], string> = {
-  dashboard: 'Dashboard',
+  dashboard: 'Today',
   status: 'Tasks',
+  upcoming: 'Upcoming',
   projects: 'Projects',
   project: 'Project',
   reports: 'Reports',
