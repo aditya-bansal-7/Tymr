@@ -1,0 +1,6 @@
+{
+  "schema": "./src/shared/schemas",
+  "out": "./drizzle",
+  "dialect": "sqlite",
+  "driver": "better-sqlite3"
+}
