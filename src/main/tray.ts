@@ -6,6 +6,7 @@ const TRAY_ICON_DATA_URL =
 
 export interface TrayActions {
   showWindow: () => void;
+  showFocusWindow: () => void;
   pauseFocus: () => void;
   resumeFocus: () => void;
   skipFocus: () => void;
@@ -29,6 +30,10 @@ export function createTray(actions: TrayActions): Tray | null {
     {
       label: 'Open TYMR',
       click: () => actions.showWindow(),
+    },
+    {
+      label: 'Open Focus Window',
+      click: () => actions.showFocusWindow(),
     },
     { type: 'separator' },
     {

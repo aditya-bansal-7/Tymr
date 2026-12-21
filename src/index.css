@@ -2,34 +2,277 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace,
+    monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-elevated: var(--elevated);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05), 0 1px 3px 0 rgb(0 0 0 / 0.04);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.08),
+    0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --shadow-lg: 0 12px 32px -8px rgb(0 0 0 / 0.16),
+    0 4px 12px -4px rgb(0 0 0 / 0.08);
+  --shadow-popover: 0 10px 30px -8px rgb(0 0 0 / 0.18),
+    0 2px 8px -2px rgb(0 0 0 / 0.08);
+}
+
 :root {
-  font-family: "Segoe UI", Arial, sans-serif;
   color-scheme: light;
-  background: #f9fafb;
-  color: #111827;
+  --canvas: #f6f6f7;
+  --surface: #ffffff;
+  --surface-subtle: #f1f1f3;
+  --elevated: #ffffff;
+  --border: #e7e7ea;
+  --border-strong: #d6d6dc;
+  --fg: #17171a;
+  --fg-muted: #62626d;
+  --fg-subtle: #94949f;
+  --accent: #5b5bd6;
+  --accent-hover: #4b4bc2;
+  --accent-fg: #ffffff;
+  --accent-soft: #eeeefb;
+  --success: #15803d;
+  --success-soft: #e8f6ed;
+  --warning: #b45309;
+  --warning-soft: #fdf3e2;
+  --danger: #dc2626;
+  --danger-soft: #fdecec;
+  --ring: #5b5bd6;
+  --overlay: rgb(15 15 20 / 0.32);
+  --scrollbar-thumb: #d4d4da;
 }
 
 :root.dark {
   color-scheme: dark;
-  background: #101012;
-  color: #f4f4f5;
+  --canvas: #0e0e11;
+  --surface: #16161a;
+  --surface-subtle: #1c1c22;
+  --elevated: #1d1d23;
+  --border: #27272f;
+  --border-strong: #383842;
+  --fg: #f2f2f4;
+  --fg-muted: #a0a0ab;
+  --fg-subtle: #6c6c78;
+  --accent: #818cf8;
+  --accent-hover: #9aa2fa;
+  --accent-fg: #0d0d12;
+  --accent-soft: rgb(129 140 248 / 0.14);
+  --success: #4ade80;
+  --success-soft: rgb(74 222 128 / 0.12);
+  --warning: #fbbf24;
+  --warning-soft: rgb(251 191 36 / 0.12);
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 0.12);
+  --ring: #818cf8;
+  --overlay: rgb(0 0 0 / 0.55);
+  --scrollbar-thumb: #33333d;
 }
 
-html,
-body,
-#root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    overflow: hidden;
+    background: var(--canvas);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--fg-subtle);
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    opacity: 0.55;
+    cursor: pointer;
+  }
+
+  .dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+    opacity: 0.6;
+  }
 }
 
-body {
-  overflow: hidden;
+@layer utilities {
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
+/* Radix / Motion surface transitions -------------------------------------- */
+
+@keyframes tymr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tymr-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tymr-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes tymr-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tymr-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/*
+ * Enter transitions only. Radix Presence keeps an element mounted until its
+ * closing CSS animation fires `animationend`; when the window is occluded or
+ * hidden (e.g. minimised to the tray) that event can stall, leaving an
+ * invisible overlay that swallows clicks. Closing is therefore immediate.
+ */
+.overlay-anim[data-state="open"] {
+  animation: tymr-fade-in 140ms ease-out;
+}
+
+.popover-anim[data-state="open"] {
+  animation: tymr-pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dialog-anim[data-state="open"] {
+  animation: tymr-slide-up 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

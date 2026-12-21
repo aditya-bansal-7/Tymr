@@ -159,6 +159,7 @@ describe('focus engine', () => {
       const restarted = createFocusEngine({
         repo: ctx.focusRepo,
         tasks: ctx.tasks,
+        projects: ctx.projects,
         now: ctx.clock,
       });
       const recovered = restarted.recover();
@@ -189,6 +190,7 @@ describe('focus engine', () => {
       const restarted = createFocusEngine({
         repo: ctx.focusRepo,
         tasks: ctx.tasks,
+        projects: ctx.projects,
         now: ctx.clock,
       });
       const recovered = restarted.recover();
@@ -215,6 +217,7 @@ describe('focus engine', () => {
       const restarted = createFocusEngine({
         repo: ctx.focusRepo,
         tasks: ctx.tasks,
+        projects: ctx.projects,
         now: ctx.clock,
       });
       const recovered = restarted.recover();

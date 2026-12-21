@@ -65,6 +65,20 @@ const api: TymrApi = {
       invoke(IPC.taskReorder, { status, orderedIds }),
   },
 
+  subtasks: {
+    list: (taskId) => invoke(IPC.subtaskList, { taskId }),
+    create: (input) => invoke(IPC.subtaskCreate, input),
+    toggle: (input) => invoke(IPC.subtaskToggle, input),
+    remove: (id) => invoke(IPC.subtaskDelete, { id }),
+  },
+
+  notes: {
+    list: (taskId) => invoke(IPC.noteList, { taskId }),
+    create: (input) => invoke(IPC.noteCreate, input),
+    update: (input) => invoke(IPC.noteUpdate, input),
+    remove: (id) => invoke(IPC.noteDelete, { id }),
+  },
+
   projects: {
     list: () => invoke(IPC.projectList),
     create: (input) => invoke(IPC.projectCreate, input),
@@ -72,6 +86,8 @@ const api: TymrApi = {
 
   focus: {
     start: (input) => invoke(IPC.focusStart, input),
+    startList: (input) => invoke(IPC.focusStartList, input),
+    next: () => invoke(IPC.focusNext),
     pause: () => invoke(IPC.focusPause),
     resume: () => invoke(IPC.focusResume),
     complete: () => invoke(IPC.focusComplete),
@@ -79,6 +95,18 @@ const api: TymrApi = {
     getState: () => invoke(IPC.focusGetState),
     onState: (callback) => subscribe(IPC.focusState, callback),
     onCompleted: (callback) => subscribe(IPC.focusCompleted, callback),
+  },
+
+  focusWindow: {
+    show: (input) =>
+      invoke(IPC.focusWindowShow, { expanded: input?.expanded ?? false }),
+    hide: () => invoke(IPC.focusWindowHide),
+    setExpanded: (expanded) =>
+      invoke(IPC.focusWindowSetExpanded, { expanded }),
+    setAlwaysOnTop: (alwaysOnTop) =>
+      invoke(IPC.focusWindowSetAlwaysOnTop, { alwaysOnTop }),
+    getState: () => invoke(IPC.focusWindowGetState),
+    onState: (callback) => subscribe(IPC.focusWindowState, callback),
   },
 
   pomodoro: {
@@ -99,6 +127,14 @@ const api: TymrApi = {
     isMaximized: () => invoke(IPC.windowIsMaximized),
     onMaximizedChange: (callback) =>
       subscribe(IPC.windowMaximizedChanged, callback),
+    showMain: (input) => invoke(IPC.windowShowMain, input),
+    onNavigateToTask: (callback) =>
+      subscribe(IPC.windowNavigateToTask, callback),
+    consumeNavigation: () => invoke(IPC.windowConsumeNavigation),
+  },
+
+  data: {
+    onChanged: (callback) => subscribe(IPC.dataChanged, callback),
   },
 
   theme: {

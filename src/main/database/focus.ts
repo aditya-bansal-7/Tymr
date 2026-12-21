@@ -26,6 +26,8 @@ export interface FocusRepository {
     targetDuration: number;
     startTime: number;
     plannedEndTime: number;
+    contextType?: 'status' | 'project' | null;
+    contextId?: string | null;
   }): FocusSession;
   update(id: string, patch: FocusSessionPatch): FocusSession;
 }
@@ -77,6 +79,8 @@ export function createFocusRepository(db: AppDatabase): FocusRepository {
         .insert(focusSessions)
         .values({
           task_id: input.taskId,
+          context_type: input.contextType ?? null,
+          context_id: input.contextType ? (input.contextId ?? null) : null,
           start_time: String(input.startTime),
           end_time: String(input.plannedEndTime),
           target_duration: input.targetDuration,

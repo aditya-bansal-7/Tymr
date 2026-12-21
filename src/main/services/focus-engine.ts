@@ -1,10 +1,22 @@
-import type { FocusSession } from '../../shared/schemas/task-schema';
+import type { FocusSession, Task } from '../../shared/schemas/task-schema';
 import type {
   FocusCompletedEvent,
+  FocusContextInfo,
+  FocusContextRef,
+  FocusTaskRef,
   FocusTimerState,
   StartFocusInput,
+  StartFocusListInput,
 } from '../../shared/ipc';
+import {
+  DEFAULT_FOCUS_DURATION_MS,
+  MAX_FOCUS_DURATION_MS,
+  MIN_FOCUS_DURATION_MS,
+  STATUS_LABELS,
+  isTaskStatus,
+} from '../../shared/constants';
 import type { FocusRepository } from '../database/focus';
+import type { ProjectRepository } from '../database/projects';
 import type { TaskRepository } from '../database/tasks';
 import { AppError } from '../errors';
 import { clamp, parseEpoch, systemClock, type Clock } from './time';
@@ -25,7 +37,11 @@ import { clamp, parseEpoch, systemClock, type Clock } from './time';
 
 export interface FocusEngineDeps {
   repo: FocusRepository;
-  tasks: Pick<TaskRepository, 'get' | 'addActualMinutes'>;
+  tasks: Pick<
+    TaskRepository,
+    'get' | 'addActualMinutes' | 'listOpenByStatus' | 'listOpenByProject'
+  >;
+  projects: Pick<ProjectRepository, 'get'>;
   now?: Clock;
   onState?: (state: FocusTimerState) => void;
   onCompleted?: (event: FocusCompletedEvent) => void;
@@ -34,6 +50,10 @@ export interface FocusEngineDeps {
 export interface FocusEngine {
   getState(): FocusTimerState;
   start(input: StartFocusInput): FocusTimerState;
+  /** Starts focusing the first open task in a status list or project. */
+  startList(input: StartFocusListInput): FocusTimerState;
+  /** Moves the current list session to the next open task in the list. */
+  next(): FocusTimerState;
   pause(): FocusTimerState;
   resume(): FocusTimerState;
   complete(): FocusTimerState;
@@ -57,6 +77,8 @@ export const idleFocusState = (): FocusTimerState => ({
   pausedAt: null,
   pausedDuration: 0,
   taskActualDuration: null,
+  context: null,
+  nextTask: null,
 });
 
 function rawElapsed(row: FocusSession, now: number): number {
@@ -75,9 +97,60 @@ function rawElapsed(row: FocusSession, now: number): number {
   return row.elapsed_time ?? 0;
 }
 
+/** Effective focus duration for a task: its estimate when present, else 25 min. */
+export function focusDurationForTask(task: Task): number {
+  const estimate = task.estimated_duration;
+  if (estimate && estimate > 0) {
+    return clamp(estimate * 60_000, MIN_FOCUS_DURATION_MS, MAX_FOCUS_DURATION_MS);
+  }
+  return DEFAULT_FOCUS_DURATION_MS;
+}
+
 export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
   const now = deps.now ?? systemClock;
-  const { repo, tasks } = deps;
+  const { repo, tasks, projects } = deps;
+
+  interface ResolvedContext {
+    label: string;
+    list: Task[];
+  }
+
+  const resolveContext = (
+    type: 'status' | 'project',
+    id: string,
+  ): ResolvedContext | null => {
+    if (type === 'status') {
+      if (!isTaskStatus(id) || id === 'done') return null;
+      return {
+        label: STATUS_LABELS[id],
+        list: tasks.listOpenByStatus(id),
+      };
+    }
+    if (type === 'project') {
+      const project = projects.get(id);
+      if (!project) return null;
+      return {
+        label: project.name,
+        list: tasks.listOpenByProject(id),
+      };
+    }
+    return null;
+  };
+
+  const assertContext = (ref: FocusContextRef): void => {
+    if (ref.type === 'status') {
+      if (!isTaskStatus(ref.id) || ref.id === 'done') {
+        throw new AppError(
+          'INVALID_CONTEXT',
+          `"${ref.id}" is not an open task list`,
+        );
+      }
+      return;
+    }
+    if (!projects.get(ref.id)) {
+      throw new AppError('PROJECT_NOT_FOUND', `Project ${ref.id} was not found`);
+    }
+  };
 
   const buildState = (row: FocusSession | null): FocusTimerState => {
     const at = now();
@@ -87,6 +160,27 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
     const elapsed = clamp(rawElapsed(row, at), 0, target);
     const task = tasks.get(row.task_id);
     const isLive = row.status === 'active' || row.status === 'paused';
+
+    let context: FocusContextInfo | null = null;
+    let nextTask: FocusTaskRef | null = null;
+    if (row.context_type && row.context_id) {
+      const resolved = resolveContext(row.context_type, row.context_id);
+      if (resolved) {
+        const currentIndex = resolved.list.findIndex((t) => t.id === row.task_id);
+        const next =
+          currentIndex >= 0
+            ? resolved.list[currentIndex + 1]
+            : resolved.list.find((t) => t.id !== row.task_id);
+        context = {
+          type: row.context_type,
+          id: row.context_id,
+          label: resolved.label,
+          totalTasks: resolved.list.length,
+          position: currentIndex >= 0 ? currentIndex + 1 : 0,
+        };
+        nextTask = next ? { id: next.id, title: next.title } : null;
+      }
+    }
 
     return {
       sessionId: row.id,
@@ -100,6 +194,8 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       pausedAt: parseEpoch(row.paused_at),
       pausedDuration: row.paused_duration ?? 0,
       taskActualDuration: task?.actual_duration ?? null,
+      context,
+      nextTask,
     };
   };
 
@@ -141,6 +237,19 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
     return { updated, elapsed, event };
   };
 
+  /** Finalises any previous open session before a new one starts. */
+  const finalizeOpenSessions = (): void => {
+    const openSessions = repo.getOpenAll();
+    for (const open of openSessions) {
+      const at = now();
+      const reachedTarget =
+        open.status === 'active' &&
+        rawElapsed(open, at) >= open.target_duration;
+      const { event } = finalize(open, reachedTarget ? 'completed' : 'skipped');
+      deps.onCompleted?.(event);
+    }
+  };
+
   const engine: FocusEngine = {
     getState(): FocusTimerState {
       return buildState(repo.getOpen());
@@ -152,17 +261,17 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         throw new AppError('TASK_NOT_FOUND', `Task ${input.taskId} was not found`);
       }
 
+      let contextType: 'status' | 'project' | null = null;
+      let contextId: string | null = null;
+      if (input.context) {
+        assertContext(input.context);
+        contextType = input.context.type;
+        contextId = input.context.id;
+      }
+
       // A single focus session can be open at a time. Finalise any previous
       // open session before starting a new one.
-      const openSessions = repo.getOpenAll();
-      for (const open of openSessions) {
-        const at = now();
-        const reachedTarget =
-          open.status === 'active' &&
-          rawElapsed(open, at) >= open.target_duration;
-        const { event } = finalize(open, reachedTarget ? 'completed' : 'skipped');
-        deps.onCompleted?.(event);
-      }
+      finalizeOpenSessions();
 
       const at = now();
       const created = repo.create({
@@ -170,6 +279,101 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         targetDuration: input.targetDurationMs,
         startTime: at,
         plannedEndTime: at + input.targetDurationMs,
+        contextType,
+        contextId,
+      });
+
+      const state = buildState(created);
+      emitState(state);
+      return state;
+    },
+
+    startList(input: StartFocusListInput): FocusTimerState {
+      const resolved = resolveContext(input.contextType, input.contextId);
+      if (!resolved) {
+        if (input.contextType === 'project') {
+          throw new AppError(
+            'PROJECT_NOT_FOUND',
+            `Project ${input.contextId} was not found`,
+          );
+        }
+        throw new AppError(
+          'INVALID_CONTEXT',
+          `"${input.contextId}" is not an open task list`,
+        );
+      }
+
+      const first = resolved.list[0];
+      if (!first) {
+        throw new AppError(
+          'NO_TASKS_IN_LIST',
+          `No open tasks in ${resolved.label}`,
+        );
+      }
+
+      finalizeOpenSessions();
+
+      const at = now();
+      const target = input.targetDurationMs ?? focusDurationForTask(first);
+      const created = repo.create({
+        taskId: first.id,
+        targetDuration: target,
+        startTime: at,
+        plannedEndTime: at + target,
+        contextType: input.contextType,
+        contextId: input.contextId,
+      });
+
+      const state = buildState(created);
+      emitState(state);
+      return state;
+    },
+
+    next(): FocusTimerState {
+      const row = repo.getOpen();
+      if (!row) return buildState(null);
+      if (!row.context_type || !row.context_id) {
+        throw new AppError(
+          'NO_LIST_CONTEXT',
+          'The current focus session is not part of a task list',
+        );
+      }
+
+      const resolved = resolveContext(row.context_type, row.context_id);
+      if (!resolved) {
+        throw new AppError(
+          'NO_LIST_CONTEXT',
+          'The task list for this focus session no longer exists',
+        );
+      }
+
+      const currentIndex = resolved.list.findIndex((t) => t.id === row.task_id);
+      const nextTask =
+        currentIndex >= 0
+          ? resolved.list[currentIndex + 1]
+          : resolved.list.find((t) => t.id !== row.task_id);
+      if (!nextTask) {
+        throw new AppError('NO_NEXT_TASK', 'No next task in this list');
+      }
+
+      // Switching to the next task preserves the time spent on the previous
+      // one by finalising its session as completed (the task itself is never
+      // marked complete automatically).
+      const { event } = finalize(row, 'completed');
+      deps.onCompleted?.(event);
+
+      const at = now();
+      const target =
+        nextTask.estimated_duration && nextTask.estimated_duration > 0
+          ? focusDurationForTask(nextTask)
+          : row.target_duration;
+      const created = repo.create({
+        taskId: nextTask.id,
+        targetDuration: target,
+        startTime: at,
+        plannedEndTime: at + target,
+        contextType: row.context_type,
+        contextId: row.context_id,
       });
 
       const state = buildState(created);

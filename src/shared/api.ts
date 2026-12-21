@@ -1,17 +1,26 @@
-import type { Project, Task } from './schemas/task-schema';
+import type { Project, Subtask, Task, TaskNote } from './schemas/task-schema';
 import type { TaskStatus } from './constants';
 import type {
   AppInfo,
+  CreateNoteInput,
   CreateProjectInput,
+  CreateSubtaskInput,
   CreateTaskInput,
+  DataChangedEvent,
   FocusCompletedEvent,
   FocusTimerState,
+  FocusWindowState,
+  NavigateToTaskEvent,
   PomodoroCompletedEvent,
   PomodoroState,
+  ShowMainWindowInput,
   StartFocusInput,
+  StartFocusListInput,
   StartPomodoroInput,
   ThemeState,
+  ToggleSubtaskInput,
   Unsubscribe,
+  UpdateNoteInput,
   UpdateTaskInput,
   WindowState,
 } from './ipc';
@@ -30,12 +39,26 @@ export interface TymrApi {
     remove(id: string): Promise<void>;
     reorder(status: TaskStatus, orderedIds: string[]): Promise<Task[]>;
   };
+  subtasks: {
+    list(taskId: string): Promise<Subtask[]>;
+    create(input: CreateSubtaskInput): Promise<Subtask>;
+    toggle(input: ToggleSubtaskInput): Promise<Subtask>;
+    remove(id: string): Promise<void>;
+  };
+  notes: {
+    list(taskId: string): Promise<TaskNote[]>;
+    create(input: CreateNoteInput): Promise<TaskNote>;
+    update(input: UpdateNoteInput): Promise<TaskNote>;
+    remove(id: string): Promise<void>;
+  };
   projects: {
     list(): Promise<Project[]>;
     create(input: CreateProjectInput): Promise<Project>;
   };
   focus: {
     start(input: StartFocusInput): Promise<FocusTimerState>;
+    startList(input: StartFocusListInput): Promise<FocusTimerState>;
+    next(): Promise<FocusTimerState>;
     pause(): Promise<FocusTimerState>;
     resume(): Promise<FocusTimerState>;
     complete(): Promise<FocusTimerState>;
@@ -43,6 +66,14 @@ export interface TymrApi {
     getState(): Promise<FocusTimerState>;
     onState(callback: (state: FocusTimerState) => void): Unsubscribe;
     onCompleted(callback: (event: FocusCompletedEvent) => void): Unsubscribe;
+  };
+  focusWindow: {
+    show(input?: { expanded?: boolean }): Promise<FocusWindowState>;
+    hide(): Promise<FocusWindowState>;
+    setExpanded(expanded: boolean): Promise<FocusWindowState>;
+    setAlwaysOnTop(alwaysOnTop: boolean): Promise<FocusWindowState>;
+    getState(): Promise<FocusWindowState>;
+    onState(callback: (state: FocusWindowState) => void): Unsubscribe;
   };
   pomodoro: {
     start(input: StartPomodoroInput): Promise<PomodoroState>;
@@ -60,6 +91,12 @@ export interface TymrApi {
     close(): Promise<WindowState>;
     isMaximized(): Promise<WindowState>;
     onMaximizedChange(callback: (state: WindowState) => void): Unsubscribe;
+    showMain(input: ShowMainWindowInput): Promise<void>;
+    onNavigateToTask(callback: (event: NavigateToTaskEvent) => void): Unsubscribe;
+    consumeNavigation(): Promise<NavigateToTaskEvent>;
+  };
+  data: {
+    onChanged(callback: (event: DataChangedEvent) => void): Unsubscribe;
   };
   theme: {
     get(): Promise<ThemeState>;

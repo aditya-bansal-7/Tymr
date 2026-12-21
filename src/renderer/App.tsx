@@ -1,142 +1,149 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
-import {
-  BarChart3,
-  CheckCircle2,
-  Clock,
-  Database,
-  FolderOpen,
-  FolderPlus,
-  Inbox,
-  Minus,
-  Moon,
-  Plus,
-  Square,
-  Sun,
-  Target,
-  X,
-} from 'lucide-react';
-import {
-  DEFAULT_FOCUS_DURATION_MS,
-  MAX_FOCUS_DURATION_MS,
-  MIN_FOCUS_DURATION_MS,
-  STATUS_LABELS,
-  TASK_STATUSES,
-  type TaskStatus,
-} from '../shared/constants';
-import type { AppInfo, CreateTaskInput, UpdateTaskInput } from '../shared/ipc';
-import type { Project, Task } from '../shared/schemas/task-schema';
+import { toast } from 'sonner';
+import { AlertCircle, X } from 'lucide-react';
+import { STATUS_LABELS, type TaskStatus } from '../shared/constants';
+import type {
+  CreateTaskInput,
+  FocusContextRef,
+  FocusContextType,
+  NavigateToTaskEvent,
+  UpdateTaskInput,
+} from '../shared/ipc';
+import type { Task } from '../shared/schemas/task-schema';
 import { getApi, toErrorMessage } from './api';
-import { formatMinutes } from './lib/format';
-import { PomodoroTimer } from './features/pomodoro/PomodoroTimer';
-import { FloatingTimer } from './features/focus/FloatingTimer';
-import {
-  Sidebar,
-  TaskCreationForm,
-  TaskEditModal,
-  TaskList,
-  type AppView,
-} from './features/dashboard/sidebar';
+import { formatDurationMs } from './lib/format';
+import { focusTargetForTask } from './lib/focus';
+import { VIEW_TITLES, type AppView } from './lib/views';
 import { useTaskStore } from './stores/task-store';
 import { useTimerStore } from './stores/timer-store';
 import { useThemeStore } from './stores/theme-store';
+import { Sidebar } from './features/dashboard/Sidebar';
+import { TopBar } from './features/dashboard/TopBar';
+import { CommandPalette } from './features/dashboard/CommandPalette';
+import { ActiveFocusBanner } from './features/dashboard/ActiveFocusBanner';
+import { TaskCreateDialog } from './features/tasks/TaskCreateDialog';
+import { TaskDetailPanel } from './features/tasks/TaskDetailPanel';
+import { DashboardView } from './features/views/DashboardView';
+import { StatusListView } from './features/views/StatusListView';
+import { ProjectsView } from './features/views/ProjectsView';
+import { ProjectView } from './features/views/ProjectView';
+import { ReportsView } from './features/views/ReportsView';
+import { SettingsView } from './features/views/SettingsView';
+import { Button } from './components/ui/button';
+import { Skeleton } from './components/ui/skeleton';
+import { Toaster } from './components/ui/toaster';
+import { TooltipProvider } from './components/ui/tooltip';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './components/ui/alert-dialog';
 
-const VIEW_TITLES: Record<AppView, string> = {
-  dashboard: 'Dashboard',
-  inbox: 'Inbox',
-  backlog: 'Backlog',
-  this_week: 'This Week',
-  today: 'Today',
-  done: 'Completed',
-  projects: 'Projects',
-  reports: 'Reports',
-  settings: 'Settings',
-};
+type PendingFocus =
+  | { kind: 'task'; task: Task; context: FocusContextRef | null }
+  | {
+      kind: 'list';
+      contextType: FocusContextType;
+      contextId: string;
+      label: string;
+    };
 
-const DASHBOARD_COLUMNS: readonly TaskStatus[] = [
-  'today',
-  'this_week',
-  'backlog',
-  'done',
-];
-
-const STATUS_ACCENT: Record<TaskStatus, string> = {
-  inbox: 'text-slate-600 dark:text-slate-300',
-  backlog: 'text-gray-600 dark:text-gray-300',
-  this_week: 'text-indigo-600 dark:text-indigo-400',
-  today: 'text-blue-600 dark:text-blue-400',
-  done: 'text-emerald-600 dark:text-emerald-400',
-};
-
-const statusForView = (view: AppView): TaskStatus => {
-  if (view === 'dashboard' || view === 'projects' || view === 'reports' || view === 'settings') {
-    return 'inbox';
-  }
-  return view;
-};
-
-const cardClass =
-  'rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800';
-
-interface StatCardProps {
-  label: string;
-  value: string;
-  hint?: string;
-  Icon: typeof Clock;
-  accent?: string;
-}
-
-function StatCard({ label, value, hint, Icon, accent }: StatCardProps) {
+function AppSkeleton() {
   return (
-    <div className={cardClass}>
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
-          {label}
-        </span>
-        <Icon className={`h-5 w-5 ${accent ?? 'text-blue-600 dark:text-blue-400'}`} />
+    <div className="flex h-screen overflow-hidden bg-canvas">
+      <div className="hidden w-[236px] shrink-0 flex-col gap-1.5 border-r border-border bg-surface p-3 sm:flex">
+        <div className="mb-3 flex items-center gap-2 px-1">
+          <Skeleton className="h-7 w-7 rounded-md" />
+          <Skeleton className="h-4 w-16" />
+        </div>
+        {Array.from({ length: 8 }, (_, index) => (
+          <Skeleton key={index} className="h-8 w-full" />
+        ))}
       </div>
-      <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
-        {value}
-      </p>
-      {hint ? (
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p>
-      ) : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="drag-region flex h-12 items-center justify-between border-b border-border px-5">
+          <Skeleton className="h-4 w-32" />
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-28" />
+            <Skeleton className="h-8 w-20" />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-6xl space-y-6 px-6 py-6">
+          <div className="flex items-end justify-between border-b border-border pb-4">
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="h-6 w-52" />
+            </div>
+            <div className="flex gap-6">
+              {Array.from({ length: 4 }, (_, index) => (
+                <Skeleton key={index} className="h-10 w-14" />
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_336px]">
+            <div className="space-y-4">
+              <Skeleton className="h-5 w-24" />
+              <div className="overflow-hidden rounded-xl border border-border bg-surface">
+                <div className="h-10 border-b border-border" />
+                {Array.from({ length: 5 }, (_, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 border-b border-border/70 px-3 py-3 last:border-b-0"
+                  >
+                    <Skeleton className="h-4 w-4 rounded-full" />
+                    <Skeleton className="h-4 flex-1" />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-4">
+              <Skeleton className="h-64 w-full rounded-xl" />
+              <Skeleton className="h-40 w-full rounded-xl" />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
 export function App() {
-  const {
-    tasks,
-    projects,
-    loading,
-    error,
-    refresh,
-    addTask,
-    updateTask,
-    toggleTask,
-    deleteTask,
-    reorderTasks,
-    addProject,
-    clearError,
-  } = useTaskStore();
+  const tasks = useTaskStore((state) => state.tasks);
+  const projects = useTaskStore((state) => state.projects);
+  const loading = useTaskStore((state) => state.loading);
+  const error = useTaskStore((state) => state.error);
+  const refresh = useTaskStore((state) => state.refresh);
+  const addTask = useTaskStore((state) => state.addTask);
+  const addProject = useTaskStore((state) => state.addProject);
+  const clearError = useTaskStore((state) => state.clearError);
 
   const focus = useTimerStore((state) => state.focus);
+  const focusEvent = useTimerStore((state) => state.focusEvent);
+  const clearFocusEvent = useTimerStore((state) => state.clearFocusEvent);
   const initTimers = useTimerStore((state) => state.init);
+
   const isDark = useThemeStore((state) => state.isDark);
   const themeMode = useThemeStore((state) => state.mode);
   const initTheme = useThemeStore((state) => state.init);
   const toggleTheme = useThemeStore((state) => state.toggle);
 
-  const [view, setView] = useState<AppView>('dashboard');
+  const [view, setView] = useState<AppView>({ kind: 'dashboard' });
   const [collapsed, setCollapsed] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [editSignal, setEditSignal] = useState(0);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [createStatus, setCreateStatus] = useState<TaskStatus>('inbox');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-  const [infoError, setInfoError] = useState<string | null>(null);
-  const [newProjectName, setNewProjectName] = useState('');
-  const [projectFormError, setProjectFormError] = useState<string | null>(null);
+  const [createDefaults, setCreateDefaults] = useState<{
+    status: TaskStatus;
+    projectId: string | null;
+  }>({ status: 'inbox', projectId: null });
+  const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null);
 
   useEffect(() => {
     void refresh();
@@ -145,667 +152,600 @@ export function App() {
   useEffect(() => initTimers(), [initTimers]);
   useEffect(() => initTheme(), [initTheme]);
 
+  // Cross-window invalidation: the focus window and main process broadcast data
+  // changes so both windows always render the same persisted state.
   useEffect(() => {
-    let cancelled = false;
-    void getApi()
-      .app.info()
-      .then((info) => {
-        if (!cancelled) setAppInfo(info);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setInfoError(toErrorMessage(err));
-      });
-    return () => {
-      cancelled = true;
-    };
+    return getApi().data.onChanged((event) => {
+      if (event.entity === 'tasks' || event.entity === 'projects') {
+        void useTaskStore.getState().refresh(true);
+      }
+    });
   }, []);
 
-  const tasksByStatus = useMemo(() => {
-    const grouped: Record<TaskStatus, Task[]> = {
-      inbox: [],
-      backlog: [],
-      this_week: [],
-      today: [],
-      done: [],
-    };
-    for (const task of tasks) {
-      grouped[task.status].push(task);
+  // Navigation requested from the focus window ("Dashboard", "Edit task",
+  // "Mark complete", "Stop"). Navigates to the task's list and opens its panel.
+  const applyNavigation = useCallback((event: NavigateToTaskEvent) => {
+    if (!event.taskId) {
+      setView({ kind: 'dashboard' });
+      setSelectedTaskId(null);
+      setEditSignal(0);
+      return;
     }
-    for (const status of TASK_STATUSES) {
-      grouped[status].sort(
-        (a, b) =>
-          (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
-          a.created_at.localeCompare(b.created_at),
-      );
-    }
-    return grouped;
-  }, [tasks]);
+    const taskId = event.taskId;
+    const edit = Boolean(event.edit);
+    void getApi()
+      .tasks.get(taskId)
+      .then((task) => {
+        // Batch the view switch, selection and focus signal so the detail panel
+        // mounts once with the right list behind it and focuses its title.
+        if (task) setView({ kind: 'status', status: task.status });
+        setSelectedTaskId(taskId);
+        setEditSignal(edit ? Date.now() : 0);
+      })
+      .catch(() => {
+        setSelectedTaskId(taskId);
+        setEditSignal(edit ? Date.now() : 0);
+      });
+  }, []);
 
-  const stats = useMemo(() => {
-    const done = tasksByStatus.done.length;
-    const total = tasks.length;
-    const active = total - done;
-    const actualMinutes = tasks.reduce(
-      (sum, task) => sum + (task.actual_duration ?? 0),
-      0,
-    );
-    const estimatedMinutes = tasks.reduce(
-      (sum, task) => sum + (task.estimated_duration ?? 0),
-      0,
-    );
-    const completionRate = total === 0 ? 0 : Math.round((done / total) * 100);
-    return {
-      done,
-      total,
-      active,
-      actualMinutes,
-      estimatedMinutes,
-      completionRate,
-    };
-  }, [tasks, tasksByStatus.done.length]);
+  useEffect(() => {
+    const api = getApi();
+    const unsubscribe = api.window.onNavigateToTask(applyNavigation);
+    void api.window
+      .consumeNavigation()
+      .then((event) => {
+        if (event.taskId || event.edit) applyNavigation(event);
+      })
+      .catch(() => {
+        // No pending navigation to consume.
+      });
+    return unsubscribe;
+  }, [applyNavigation]);
+
+  // Toast when a focus session finishes while the dashboard is open.
+  useEffect(() => {
+    if (!focusEvent) return;
+    if (focusEvent.status === 'completed') {
+      toast.success('Focus session complete', {
+        description: `${focusEvent.taskTitle ?? 'Task'} · ${formatDurationMs(focusEvent.elapsedTime)} focused`,
+      });
+    }
+    clearFocusEvent();
+  }, [focusEvent, clearFocusEvent]);
 
   const handleCreate = useCallback(
-    async (input: CreateTaskInput) => {
+    async (input: CreateTaskInput): Promise<boolean> => {
       const created = await addTask(input);
       if (!created) {
-        throw new Error(
-          useTaskStore.getState().error ?? 'Failed to create task',
-        );
+        toast.error('Could not create task', {
+          description: useTaskStore.getState().error ?? undefined,
+        });
+        return false;
       }
+      return true;
     },
     [addTask],
   );
 
-  const handleToggle = useCallback(
-    async (id: string, completed: boolean) => {
-      await toggleTask(id, completed);
+  const openCreateDialog = useCallback(
+    (overrides?: { status?: TaskStatus; projectId?: string | null }) => {
+      let status: TaskStatus = 'inbox';
+      let projectId: string | null = null;
+      if (overrides) {
+        status = overrides.status ?? 'inbox';
+        projectId = overrides.projectId ?? null;
+      } else if (view.kind === 'status') {
+        status = view.status === 'done' ? 'inbox' : view.status;
+      } else if (view.kind === 'project') {
+        status = 'today';
+        projectId = view.projectId;
+      }
+      setCreateDefaults({ status, projectId });
+      setCreateOpen(true);
     },
-    [toggleTask],
+    [view],
   );
 
-  const handleDelete = useCallback(
-    async (id: string) => {
-      await deleteTask(id);
+  const handleDialogCreate = useCallback(
+    async (input: CreateTaskInput): Promise<boolean> => {
+      const ok = await handleCreate(input);
+      if (ok) toast.success('Task created', { description: input.title });
+      return ok;
     },
-    [deleteTask],
+    [handleCreate],
   );
 
-  const handleSaveEdit = useCallback(
-    async (id: string, updates: UpdateTaskInput): Promise<boolean> =>
-      updateTask(id, updates),
-    [updateTask],
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        event.preventDefault();
+        setCommandOpen(true);
+      } else if (key === 'n') {
+        event.preventDefault();
+        openCreateDialog();
+      } else if (key === 'b') {
+        event.preventDefault();
+        setCollapsed((value) => !value);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openCreateDialog]);
+
+  const openFocusWindow = useCallback(async () => {
+    try {
+      await getApi().focusWindow.show({ expanded: false });
+    } catch (err) {
+      toast.error('Could not open focus window', {
+        description: toErrorMessage(err),
+      });
+    }
+  }, []);
+
+  const startTaskFocus = useCallback(
+    async (task: Task, context: FocusContextRef | null) => {
+      const ok = await useTimerStore
+        .getState()
+        .focusStart(task.id, focusTargetForTask(task), context);
+      if (ok) {
+        toast.success('Focus session started', { description: task.title });
+      } else {
+        toast.error('Could not start focus', {
+          description: useTimerStore.getState().error ?? undefined,
+        });
+      }
+    },
+    [],
   );
+
+  const startListFocus = useCallback(
+    async (contextType: FocusContextType, contextId: string, label: string) => {
+      const ok = await useTimerStore
+        .getState()
+        .focusStartList(contextType, contextId);
+      if (ok) {
+        const state = useTimerStore.getState().focus;
+        toast.success(`Focusing ${label}`, {
+          description: state.taskTitle ?? undefined,
+        });
+      } else {
+        toast.error('Could not start focus list', {
+          description: useTimerStore.getState().error ?? undefined,
+        });
+      }
+    },
+    [],
+  );
+
+  const requestTaskFocus = useCallback(
+    (task: Task, context: FocusContextRef | null) => {
+      const current = useTimerStore.getState().focus;
+      const live = current.status === 'active' || current.status === 'paused';
+      if (live && current.taskId === task.id) {
+        // Never restart the same task's session — just surface the window.
+        void openFocusWindow();
+        return;
+      }
+      if (live) {
+        setPendingFocus({ kind: 'task', task, context });
+        return;
+      }
+      void startTaskFocus(task, context);
+    },
+    [openFocusWindow, startTaskFocus],
+  );
+
+  const requestListFocus = useCallback(
+    (contextType: FocusContextType, contextId: string, label: string) => {
+      const current = useTimerStore.getState().focus;
+      const live = current.status === 'active' || current.status === 'paused';
+      if (
+        live &&
+        current.context?.type === contextType &&
+        current.context.id === contextId
+      ) {
+        void openFocusWindow();
+        return;
+      }
+      if (live) {
+        setPendingFocus({ kind: 'list', contextType, contextId, label });
+        return;
+      }
+      void startListFocus(contextType, contextId, label);
+    },
+    [openFocusWindow, startListFocus],
+  );
+
+  const confirmPendingFocus = useCallback(async () => {
+    const pending = pendingFocus;
+    setPendingFocus(null);
+    if (!pending) return;
+    if (pending.kind === 'task') {
+      await startTaskFocus(pending.task, pending.context);
+    } else {
+      await startListFocus(pending.contextType, pending.contextId, pending.label);
+    }
+  }, [pendingFocus, startListFocus, startTaskFocus]);
+
+  const handlePauseResume = useCallback(async () => {
+    const store = useTimerStore.getState();
+    const ok =
+      store.focus.status === 'active'
+        ? await store.focusPause()
+        : await store.focusResume();
+    if (!ok) {
+      toast.error('Could not update focus session', {
+        description: useTimerStore.getState().error ?? undefined,
+      });
+    }
+  }, []);
+
+  const handleToggle = useCallback(async (id: string, completed: boolean) => {
+    const title = useTaskStore
+      .getState()
+      .tasks.find((task) => task.id === id)?.title;
+    await useTaskStore.getState().toggleTask(id, completed);
+    const stateError = useTaskStore.getState().error;
+    if (stateError) {
+      toast.error('Could not update task', { description: stateError });
+      return;
+    }
+    if (completed) toast.success('Task completed', { description: title });
+  }, []);
+
+  const handleUpdate = useCallback(
+    async (id: string, updates: UpdateTaskInput): Promise<boolean> => {
+      const ok = await useTaskStore.getState().updateTask(id, updates);
+      if (!ok) {
+        toast.error('Could not update task', {
+          description: useTaskStore.getState().error ?? undefined,
+        });
+      }
+      return ok;
+    },
+    [],
+  );
+
+  const handleMove = useCallback(async (task: Task, status: TaskStatus) => {
+    const ok = await useTaskStore.getState().updateTask(task.id, { status });
+    if (!ok) {
+      toast.error('Could not move task', {
+        description: useTaskStore.getState().error ?? undefined,
+      });
+      return;
+    }
+    toast(`Moved to ${STATUS_LABELS[status]}`, { description: task.title });
+  }, []);
+
+  const handleDeleteRequest = useCallback((task: Task) => {
+    setDeleteTarget(task);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (!target) return;
+    await useTaskStore.getState().deleteTask(target.id);
+    const stateError = useTaskStore.getState().error;
+    if (stateError) {
+      toast.error('Could not delete task', { description: stateError });
+      return;
+    }
+    setSelectedTaskId((current) => (current === target.id ? null : current));
+    toast.success('Task deleted', { description: target.title });
+  }, [deleteTarget]);
 
   const handleReorder = useCallback(
     async (status: TaskStatus, orderedIds: string[]) => {
-      await reorderTasks(status, orderedIds);
+      await useTaskStore.getState().reorderTasks(status, orderedIds);
     },
-    [reorderTasks],
+    [],
   );
 
-  const handleFocus = useCallback(async (task: Task) => {
-    const estimate = task.estimated_duration;
-    const rawMs =
-      estimate && estimate > 0 ? estimate * 60_000 : DEFAULT_FOCUS_DURATION_MS;
-    const targetMs = Math.min(
-      Math.max(rawMs, MIN_FOCUS_DURATION_MS),
-      MAX_FOCUS_DURATION_MS,
-    );
-    await useTimerStore.getState().focusStart(task.id, targetMs);
+  const handleNavigate = useCallback((next: AppView) => {
+    setView(next);
+    setSelectedTaskId(null);
   }, []);
 
-  const openCreate = useCallback((status: TaskStatus) => {
-    setCreateStatus(status);
-    setCreateOpen(true);
+  const handleOpenTask = useCallback((task: Task) => {
+    setEditSignal(0);
+    setSelectedTaskId(task.id);
   }, []);
 
-  const handleCreateProject = useCallback(
-    async (name: string) => {
-      const project = await addProject(name);
-      if (!project) {
-        setProjectFormError(
-          useTaskStore.getState().error ?? 'Failed to create project',
-        );
-      } else {
-        setProjectFormError(null);
-      }
-      return project;
-    },
-    [addProject],
+  const handleOpenTaskGlobally = useCallback((task: Task) => {
+    setEditSignal(0);
+    setView({ kind: 'status', status: task.status });
+    setSelectedTaskId(task.id);
+  }, []);
+
+  const selectedTask = useMemo(
+    () =>
+      selectedTaskId
+        ? tasks.find((task) => task.id === selectedTaskId) ?? null
+        : null,
+    [selectedTaskId, tasks],
   );
 
-  const handleProjectFormSubmit = async (
-    event: FormEvent<HTMLFormElement>,
-  ) => {
-    event.preventDefault();
-    const name = newProjectName.trim();
-    if (!name) {
-      setProjectFormError('Project name is required');
-      return;
+  const detailContext = useMemo<FocusContextRef | null>(() => {
+    if (view.kind === 'status' && view.status !== 'done') {
+      return { type: 'status', id: view.status };
     }
-    const project = await handleCreateProject(name);
-    if (project) setNewProjectName('');
-  };
-
-  const handleWindowAction = (action: 'minimize' | 'maximize' | 'close') => {
-    try {
-      const api = getApi();
-      if (action === 'minimize') void api.window.minimize();
-      else if (action === 'maximize') void api.window.maximize();
-      else void api.window.close();
-    } catch (err) {
-      setInfoError(toErrorMessage(err));
+    if (view.kind === 'project') {
+      return { type: 'project', id: view.projectId };
     }
-  };
+    return null;
+  }, [view]);
 
-  if (loading && tasks.length === 0) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-gray-50 dark:bg-gray-950">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Loading workspace…
-        </p>
-      </div>
-    );
+  const title =
+    view.kind === 'status'
+      ? view.status === 'done'
+        ? 'Completed tasks'
+        : STATUS_LABELS[view.status]
+      : view.kind === 'project'
+        ? projects.find((project) => project.id === view.projectId)?.name ??
+          'Project'
+        : VIEW_TITLES[view.kind];
+
+  const liveFocus = focus.status === 'active' || focus.status === 'paused';
+
+  if (loading && tasks.length === 0 && !error) {
+    return <AppSkeleton />;
   }
 
-  const renderTaskSection = (status: TaskStatus) => (
-    <section key={status} className={cardClass}>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-          <span className={STATUS_ACCENT[status]}>{STATUS_LABELS[status]}</span>
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-            {tasksByStatus[status].length}
-          </span>
-        </h2>
-        {status !== 'done' && (
-          <button
-            type="button"
-            onClick={() => openCreate(status)}
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
-            aria-label={`Add task to ${STATUS_LABELS[status]}`}
-          >
-            <Plus className="h-4 w-4" />
-            Add
-          </button>
-        )}
-      </div>
-      <TaskList
-        tasks={tasksByStatus[status]}
-        onToggle={handleToggle}
-        onDelete={handleDelete}
-        onEdit={setEditingTask}
-        onFocus={handleFocus}
-        onReorder={(ids) => handleReorder(status, ids)}
-        emptyLabel={
-          status === 'done' ? 'Nothing completed yet' : 'No tasks here yet'
-        }
-      />
-    </section>
-  );
-
-  const renderDashboard = () => (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard
-            label="Active tasks"
-            value={String(stats.active)}
-            hint={`${stats.total} total`}
-            Icon={Inbox}
-          />
-          <StatCard
-            label="Completed"
-            value={String(stats.done)}
-            hint={`${stats.completionRate}% completion rate`}
-            Icon={CheckCircle2}
-            accent="text-emerald-600 dark:text-emerald-400"
-          />
-          <StatCard
-            label="Focused time"
-            value={formatMinutes(stats.actualMinutes)}
-            hint="Recorded on tasks"
-            Icon={Clock}
-            accent="text-purple-600 dark:text-purple-400"
-          />
-          <StatCard
-            label="Estimated"
-            value={formatMinutes(stats.estimatedMinutes)}
-            hint="Total planned effort"
-            Icon={Target}
-            accent="text-orange-600 dark:text-orange-400"
-          />
-        </div>
-        <PomodoroTimer />
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-4">
-        {DASHBOARD_COLUMNS.map((status) => renderTaskSection(status))}
-      </div>
-    </div>
-  );
-
-  const renderProjects = () => {
-    const unassigned = tasks.filter((task) => task.project_id === null);
-    return (
-      <div className="space-y-6">
-        <section className={cardClass}>
-          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-            <FolderPlus className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-            New project
-          </h2>
-          <form
-            onSubmit={(event) => void handleProjectFormSubmit(event)}
-            className="flex max-w-md gap-2"
-          >
-            <input
-              type="text"
-              value={newProjectName}
-              onChange={(event) => setNewProjectName(event.target.value)}
-              placeholder="Project name"
-              aria-label="Project name"
-              className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-            />
-            <button
-              type="submit"
-              className="shrink-0 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              Create
-            </button>
-          </form>
-          {projectFormError && (
-            <p className="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
-              {projectFormError}
-            </p>
-          )}
-        </section>
-
-        {projects.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-            No projects yet. Create one above to group your tasks.
-          </p>
-        ) : (
-          projects.map((project: Project) => {
-            const projectTasks = tasks.filter(
-              (task) => task.project_id === project.id,
-            );
-            return (
-              <section key={project.id} className={cardClass}>
-                <div className="mb-4 flex items-center gap-2">
-                  <span
-                    className="h-3 w-3 rounded-full"
-                    style={{ backgroundColor: project.color }}
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                    {project.name}
-                  </h2>
-                  <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                    {projectTasks.length}
-                  </span>
-                </div>
-                <TaskList
-                  tasks={projectTasks}
-                  onToggle={handleToggle}
-                  onDelete={handleDelete}
-                  onEdit={setEditingTask}
-                  onFocus={handleFocus}
-                  emptyLabel="No tasks in this project"
-                />
-              </section>
-            );
-          })
-        )}
-
-        {unassigned.length > 0 && (
-          <section className={cardClass}>
-            <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-              <FolderOpen className="h-5 w-5 text-gray-500 dark:text-gray-400" />
-              No project
-              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                {unassigned.length}
-              </span>
-            </h2>
-            <TaskList
-              tasks={unassigned}
-              onToggle={handleToggle}
-              onDelete={handleDelete}
-              onEdit={setEditingTask}
-              onFocus={handleFocus}
-            />
-          </section>
-        )}
-      </div>
-    );
-  };
-
-  const renderReports = () => (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Completion rate"
-          value={`${stats.completionRate}%`}
-          hint={`${stats.done} of ${stats.total} tasks done`}
-          Icon={CheckCircle2}
-          accent="text-emerald-600 dark:text-emerald-400"
-        />
-        <StatCard
-          label="Actual focus time"
-          value={formatMinutes(stats.actualMinutes)}
-          hint="Completed focus sessions"
-          Icon={Clock}
-          accent="text-purple-600 dark:text-purple-400"
-        />
-        <StatCard
-          label="Estimated effort"
-          value={formatMinutes(stats.estimatedMinutes)}
-          hint="Sum of task estimates"
-          Icon={Target}
-          accent="text-orange-600 dark:text-orange-400"
-        />
-        <StatCard
-          label="Active tasks"
-          value={String(stats.active)}
-          hint="Not yet completed"
-          Icon={BarChart3}
-        />
-      </div>
-
-      <section className={cardClass}>
-        <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
-          Tasks by status
-        </h2>
-        <div className="space-y-3">
-          {TASK_STATUSES.map((status) => {
-            const count = tasksByStatus[status].length;
-            const width =
-              stats.total === 0 ? 0 : Math.round((count / stats.total) * 100);
-            return (
-              <div key={status}>
-                <div className="mb-1 flex items-center justify-between text-sm">
-                  <span className="font-medium text-gray-700 dark:text-gray-200">
-                    {STATUS_LABELS[status]}
-                  </span>
-                  <span className="text-gray-500 dark:text-gray-400">
-                    {count}
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                  <div
-                    className="h-full rounded-full bg-blue-600 dark:bg-blue-400"
-                    style={{ width: `${width}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className={cardClass}>
-        <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
-          Tasks by project
-        </h2>
-        {projects.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            No projects yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100 dark:divide-gray-700">
-            {projects.map((project) => {
-              const count = tasks.filter(
-                (task) => task.project_id === project.id,
-              ).length;
-              return (
-                <li
-                  key={project.id}
-                  className="flex items-center justify-between py-2 text-sm"
-                >
-                  <span className="flex items-center gap-2 text-gray-700 dark:text-gray-200">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: project.color }}
-                      aria-hidden="true"
-                    />
-                    {project.name}
-                  </span>
-                  <span className="text-gray-500 dark:text-gray-400">
-                    {count} tasks
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-
-  const renderSettings = () => (
-    <div className="space-y-6">
-      <section className={cardClass}>
-        <h2 className="mb-1 text-lg font-semibold text-gray-900 dark:text-white">
-          Appearance
-        </h2>
-        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-          Theme preference is persisted in the local database.
-        </p>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void toggleTheme()}
-            className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
-          >
-            {isDark ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-            Switch to {isDark ? 'light' : 'dark'} theme
-          </button>
-          <span className="text-sm text-gray-500 dark:text-gray-400">
-            Current: {themeMode}
-          </span>
-        </div>
-      </section>
-
-      <section className={cardClass}>
-        <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-          <Database className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-          Data &amp; storage
-        </h2>
-        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-          All tasks and sessions are stored locally in SQLite. Nothing leaves
-          this device.
-        </p>
-        {infoError ? (
-          <p className="text-sm text-red-600 dark:text-red-400">{infoError}</p>
-        ) : appInfo ? (
-          <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Database file</dt>
-              <dd className="break-all font-mono text-xs text-gray-800 dark:text-gray-200">
-                {appInfo.databasePath}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-gray-500 dark:text-gray-400">Version</dt>
-              <dd className="text-gray-800 dark:text-gray-200">
-                {appInfo.name} {appInfo.version} · {appInfo.platform}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
-        )}
-      </section>
-
-      <section className={cardClass}>
-        <h2 className="mb-1 text-lg font-semibold text-gray-900 dark:text-white">
-          Focus timer
-        </h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Focus sessions default to 25 minutes and use each task&apos;s estimate
-          when one is set. Closing the window keeps timers running in the
-          system tray.
-        </p>
-      </section>
-    </div>
-  );
-
   const renderView = () => {
-    if (view === 'dashboard') return renderDashboard();
-    if (view === 'projects') return renderProjects();
-    if (view === 'reports') return renderReports();
-    if (view === 'settings') return renderSettings();
+    if (view.kind === 'dashboard') {
+      return (
+        <DashboardView
+          tasks={tasks}
+          projects={projects}
+          focus={focus}
+          onOpenTask={handleOpenTask}
+          onToggle={handleToggle}
+          onFocusTask={requestTaskFocus}
+          onFocusList={requestListFocus}
+          onOpenFocusWindow={() => void openFocusWindow()}
+          onCreate={handleCreate}
+          onMove={handleMove}
+          onDelete={handleDeleteRequest}
+          onReorder={handleReorder}
+          onNavigate={handleNavigate}
+          onNewTask={() => openCreateDialog()}
+        />
+      );
+    }
+    if (view.kind === 'status') {
+      return (
+        <StatusListView
+          key={view.status}
+          status={view.status}
+          tasks={tasks}
+          projects={projects}
+          focus={focus}
+          onOpenTask={handleOpenTask}
+          onToggle={handleToggle}
+          onFocusTask={requestTaskFocus}
+          onFocusList={requestListFocus}
+          onOpenFocusWindow={() => void openFocusWindow()}
+          onCreate={handleCreate}
+          onMove={handleMove}
+          onDelete={handleDeleteRequest}
+          onReorder={handleReorder}
+          onNewTask={() => openCreateDialog()}
+        />
+      );
+    }
+    if (view.kind === 'projects') {
+      return (
+        <ProjectsView
+          projects={projects}
+          tasks={tasks}
+          error={null}
+          onAddProject={addProject}
+          onOpenProject={(projectId) =>
+            handleNavigate({ kind: 'project', projectId })
+          }
+        />
+      );
+    }
+    if (view.kind === 'project') {
+      return (
+        <ProjectView
+          key={view.projectId}
+          projectId={view.projectId}
+          projects={projects}
+          tasks={tasks}
+          focus={focus}
+          onBack={() => handleNavigate({ kind: 'projects' })}
+          onOpenTask={handleOpenTask}
+          onToggle={handleToggle}
+          onFocusTask={requestTaskFocus}
+          onFocusList={requestListFocus}
+          onOpenFocusWindow={() => void openFocusWindow()}
+          onCreate={handleCreate}
+          onMove={handleMove}
+          onDelete={handleDeleteRequest}
+        />
+      );
+    }
+    if (view.kind === 'reports') {
+      return <ReportsView tasks={tasks} projects={projects} />;
+    }
     return (
-      <div className="mx-auto max-w-4xl space-y-6">
-        {view === 'inbox' && (
-          <section className={cardClass}>
-            <h2 className="mb-1 text-lg font-semibold text-gray-900 dark:text-white">
-              Capture anything
-            </h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              New tasks land in your Inbox until you triage them into Backlog,
-              This Week, or Today.
-            </p>
-          </section>
-        )}
-        {renderTaskSection(view)}
-      </div>
+      <SettingsView
+        themeMode={themeMode}
+        isDark={isDark}
+        onToggleTheme={() => void toggleTheme()}
+      />
     );
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
-      <Sidebar
-        activeView={view}
-        onNavigate={setView}
-        collapsed={collapsed}
-        onToggleCollapsed={() => setCollapsed((value) => !value)}
-      />
+    <TooltipProvider>
+      <div className="flex h-screen overflow-hidden bg-canvas text-fg">
+        <Sidebar
+          activeView={view}
+          onNavigate={handleNavigate}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+          projects={projects}
+          tasks={tasks}
+          focus={focus}
+          onOpenFocusWindow={() => void openFocusWindow()}
+          onFocusPauseResume={() => void handlePauseResume()}
+        />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-3 dark:border-gray-700 dark:bg-gray-800">
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold text-gray-900 dark:text-white">
-              {VIEW_TITLES[view]}
-            </h1>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Plan → Focus → Execute → Review
-            </p>
-          </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar
+            title={title}
+            isDark={isDark}
+            onToggleTheme={() => void toggleTheme()}
+            onOpenSearch={() => setCommandOpen(true)}
+            onNewTask={() => openCreateDialog()}
+          />
 
-          <div className="flex items-center gap-2">
-            {focus.status === 'active' && focus.taskTitle ? (
-              <span className="hidden max-w-48 truncate rounded-full bg-purple-50 px-3 py-1 text-xs font-medium text-purple-700 md:inline dark:bg-purple-900/30 dark:text-purple-300">
-                Focusing: {focus.taskTitle}
-              </span>
-            ) : null}
+          <div className="flex min-h-0 flex-1">
+            <main className="min-w-0 flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6">
+                {liveFocus ? (
+                  <div className="mb-5">
+                    <ActiveFocusBanner
+                      focus={focus}
+                      onOpenFocusWindow={() => void openFocusWindow()}
+                      onPauseResume={() => void handlePauseResume()}
+                    />
+                  </div>
+                ) : null}
 
-            <button
-              type="button"
-              onClick={() => openCreate(statusForView(view))}
-              className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
-            >
-              <Plus className="h-4 w-4" />
-              New Task
-            </button>
+                {error ? (
+                  <div
+                    className="mb-5 flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-[12.5px] text-danger"
+                    role="alert"
+                  >
+                    <span className="flex min-w-0 items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span className="min-w-0 break-words">{error}</span>
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-7 text-danger hover:bg-danger/10"
+                        onClick={() => void refresh()}
+                      >
+                        Retry
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={clearError}
+                        className="rounded-sm p-1 transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                        aria-label="Dismiss error"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
-            <button
-              type="button"
-              onClick={() => void toggleTheme()}
-              className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            >
-              {isDark ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </button>
-
-            <div className="ml-1 flex items-center gap-1 border-l border-gray-200 pl-2 dark:border-gray-700">
-              <button
-                type="button"
-                onClick={() => handleWindowAction('minimize')}
-                className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
-                aria-label="Minimize window"
-                title="Minimize"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction('maximize')}
-                className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
-                aria-label="Maximize or restore window"
-                title="Maximize"
-              >
-                <Square className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction('close')}
-                className="rounded-md p-1.5 text-gray-500 hover:bg-red-100 hover:text-red-700 dark:text-gray-400 dark:hover:bg-red-900/40 dark:hover:text-red-300"
-                aria-label="Close window to tray"
-                title="Close to tray"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-y-auto p-6">
-          {error ? (
-            <div
-              className="mb-6 flex items-start justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/30 dark:text-red-200"
-              role="alert"
-            >
-              <span className="min-w-0 break-words">{error}</span>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void refresh()}
-                  className="rounded border border-red-300 px-2 py-1 text-xs font-medium hover:bg-red-100 dark:border-red-700 dark:hover:bg-red-900/50"
-                >
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  onClick={clearError}
-                  className="rounded p-1 hover:bg-red-100 dark:hover:bg-red-900/50"
-                  aria-label="Dismiss error"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                {renderView()}
               </div>
-            </div>
-          ) : null}
+            </main>
 
-          {renderView()}
-        </main>
+            {selectedTask ? (
+              <TaskDetailPanel
+                key={selectedTask.id}
+                task={selectedTask}
+                projects={projects}
+                context={detailContext}
+                focus={focus}
+                focusTitleSignal={editSignal}
+                onClose={() => setSelectedTaskId(null)}
+                onUpdate={handleUpdate}
+                onToggle={handleToggle}
+                onFocus={requestTaskFocus}
+                onDelete={handleDeleteRequest}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <CommandPalette
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          tasks={tasks}
+          projects={projects}
+          isDark={isDark}
+          focusActive={liveFocus}
+          onNavigate={handleNavigate}
+          onOpenTask={handleOpenTaskGlobally}
+          onNewTask={() => openCreateDialog()}
+          onToggleTheme={() => void toggleTheme()}
+          onOpenFocusWindow={() => void openFocusWindow()}
+        />
+
+        <TaskCreateDialog
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          defaultStatus={createDefaults.status}
+          defaultProjectId={createDefaults.projectId}
+          projects={projects}
+          onCreate={handleDialogCreate}
+        />
+
+        <AlertDialog
+          open={Boolean(deleteTarget)}
+          onOpenChange={(open) => {
+            if (!open) setDeleteTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete task?</AlertDialogTitle>
+              <AlertDialogDescription>
+                “{deleteTarget?.title}” and its subtasks, notes and focus
+                history will be permanently removed. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void confirmDelete()}>
+                Delete task
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog
+          open={Boolean(pendingFocus)}
+          onOpenChange={(open) => {
+            if (!open) setPendingFocus(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Switch focus session?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Only one focus session can run at a time. Starting this will end
+                your current session
+                {focus.taskTitle ? ` for “${focus.taskTitle}”` : ''}. Stop the
+                current session first if you want its time recorded.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep current session</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-accent text-accent-fg hover:bg-accent-hover dark:text-accent-fg"
+                onClick={() => void confirmPendingFocus()}
+              >
+                Start new session
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <Toaster />
       </div>
-
-      <FloatingTimer />
-
-      <TaskCreationForm
-        isOpen={createOpen}
-        defaultStatus={createStatus}
-        projects={projects}
-        onClose={() => setCreateOpen(false)}
-        onCreate={handleCreate}
-        onCreateProject={handleCreateProject}
-      />
-
-      <TaskEditModal
-        task={editingTask}
-        projects={projects}
-        onClose={() => setEditingTask(null)}
-        onSave={handleSaveEdit}
-        onDelete={handleDelete}
-      />
-    </div>
+    </TooltipProvider>
   );
 }

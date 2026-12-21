@@ -56,6 +56,7 @@ export function createTestContext(initialNow = START_TIME): TestContext {
   const focus = createFocusEngine({
     repo: focusRepo,
     tasks,
+    projects,
     now: clock,
     onState: (state) => focusStates.push(state),
     onCompleted: (event) => focusEvents.push(event),

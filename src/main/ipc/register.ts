@@ -1,23 +1,41 @@
 import { app, ipcMain } from 'electron';
 import type { z } from 'zod';
-import { IPC, type IpcResult } from '../../shared/ipc';
+import {
+  IPC,
+  type DataChangedEvent,
+  type IpcResult,
+} from '../../shared/ipc';
 import * as schemas from '../../shared/validation';
+import { broadcast } from '../broadcast';
 import { errorCode, errorMessage } from '../errors';
+import type { NoteRepository } from '../database/notes';
 import type { ProjectRepository } from '../database/projects';
 import type { SettingsRepository } from '../database/settings';
+import type { SubtaskRepository } from '../database/subtasks';
 import type { TaskRepository } from '../database/tasks';
+import {
+  getFocusWindowState,
+  hideFocusWindow,
+  setFocusWindowAlwaysOnTop,
+  setFocusWindowExpanded,
+  showFocusWindow,
+} from '../focus-window';
 import type { FocusEngine } from '../services/focus-engine';
 import type { PomodoroEngine } from '../services/pomodoro-engine';
 import { getThemeState, toggleTheme } from '../theme';
 import {
+  consumePendingNavigation,
   getMainWindowState,
   hideMainWindow,
   minimizeMainWindow,
+  showMainWindowForTask,
   toggleMaximizeMainWindow,
 } from '../window';
 
 export interface IpcContext {
   tasks: TaskRepository;
+  subtasks: SubtaskRepository;
+  notes: NoteRepository;
   projects: ProjectRepository;
   focus: FocusEngine;
   pomodoro: PomodoroEngine;
@@ -72,6 +90,18 @@ export function registerIpcHandlers(ctx: IpcContext): void {
   if (registered) return;
   registered = true;
 
+  const notifyDataChanged = (event: DataChangedEvent): void => {
+    broadcast(IPC.dataChanged, event);
+  };
+
+  /** Brings the compact focus window up if it is not already visible. */
+  const ensureFocusWindowVisible = (): void => {
+    const state = getFocusWindowState();
+    if (!state.open || !state.visible) {
+      showFocusWindow({ expanded: false });
+    }
+  };
+
   // -------------------------------------------------------------------------
   // Tasks
   // -------------------------------------------------------------------------
@@ -81,26 +111,85 @@ export function registerIpcHandlers(ctx: IpcContext): void {
     ctx.tasks.get(input.id),
   );
 
-  handle(IPC.taskCreate, schemas.createTaskSchema, (input) =>
-    ctx.tasks.create(input),
-  );
+  handle(IPC.taskCreate, schemas.createTaskSchema, (input) => {
+    const task = ctx.tasks.create(input);
+    notifyDataChanged({ entity: 'tasks' });
+    return task;
+  });
 
-  handle(IPC.taskUpdate, schemas.updateTaskSchema, (input) =>
-    ctx.tasks.update(input.id, input.updates),
-  );
+  handle(IPC.taskUpdate, schemas.updateTaskSchema, (input) => {
+    const task = ctx.tasks.update(input.id, input.updates);
+    notifyDataChanged({ entity: 'tasks' });
+    return task;
+  });
 
   handle(IPC.taskDelete, schemas.taskIdSchema, (input) => {
     ctx.tasks.remove(input.id);
+    notifyDataChanged({ entity: 'tasks' });
     return null;
   });
 
-  handle(IPC.taskToggle, schemas.toggleTaskSchema, (input) =>
-    ctx.tasks.toggle(input.id, input.completed),
+  handle(IPC.taskToggle, schemas.toggleTaskSchema, (input) => {
+    const task = ctx.tasks.toggle(input.id, input.completed);
+    notifyDataChanged({ entity: 'tasks' });
+    return task;
+  });
+
+  handle(IPC.taskReorder, schemas.reorderTasksSchema, (input) => {
+    const tasks = ctx.tasks.reorder(input.status, input.orderedIds);
+    notifyDataChanged({ entity: 'tasks' });
+    return tasks;
+  });
+
+  // -------------------------------------------------------------------------
+  // Subtasks & notes
+  // -------------------------------------------------------------------------
+  handle(IPC.subtaskList, schemas.subtaskListSchema, (input) =>
+    ctx.subtasks.list(input.taskId),
   );
 
-  handle(IPC.taskReorder, schemas.reorderTasksSchema, (input) =>
-    ctx.tasks.reorder(input.status, input.orderedIds),
+  handle(IPC.subtaskCreate, schemas.createSubtaskSchema, (input) => {
+    const subtask = ctx.subtasks.create(input.taskId, input.title);
+    notifyDataChanged({ entity: 'subtasks', taskId: input.taskId });
+    return subtask;
+  });
+
+  handle(IPC.subtaskToggle, schemas.toggleSubtaskSchema, (input) => {
+    const subtask = ctx.subtasks.toggle(input.id, input.completed);
+    notifyDataChanged({ entity: 'subtasks', taskId: subtask.task_id });
+    return subtask;
+  });
+
+  handle(IPC.subtaskDelete, schemas.deleteSubtaskSchema, (input) => {
+    const existing = ctx.subtasks.get(input.id);
+    ctx.subtasks.remove(input.id);
+    if (existing) {
+      notifyDataChanged({ entity: 'subtasks', taskId: existing.task_id });
+    }
+    return null;
+  });
+
+  handle(IPC.noteList, schemas.noteListSchema, (input) =>
+    ctx.notes.list(input.taskId),
   );
+
+  handle(IPC.noteCreate, schemas.createNoteSchema, (input) => {
+    const note = ctx.notes.create(input.taskId, input.content);
+    notifyDataChanged({ entity: 'notes', taskId: input.taskId });
+    return note;
+  });
+
+  handle(IPC.noteUpdate, schemas.updateNoteSchema, (input) => {
+    const note = ctx.notes.update(input.id, input.content);
+    notifyDataChanged({ entity: 'notes', taskId: note.task_id });
+    return note;
+  });
+
+  handle(IPC.noteDelete, schemas.deleteNoteSchema, (input) => {
+    const note = ctx.notes.remove(input.id);
+    notifyDataChanged({ entity: 'notes', taskId: note.task_id });
+    return null;
+  });
 
   // -------------------------------------------------------------------------
   // Projects
@@ -109,16 +198,28 @@ export function registerIpcHandlers(ctx: IpcContext): void {
     ctx.projects.list(),
   );
 
-  handle(IPC.projectCreate, schemas.createProjectSchema, (input) =>
-    ctx.projects.create(input),
-  );
+  handle(IPC.projectCreate, schemas.createProjectSchema, (input) => {
+    const project = ctx.projects.create(input);
+    notifyDataChanged({ entity: 'projects' });
+    return project;
+  });
 
   // -------------------------------------------------------------------------
   // Focus timer
   // -------------------------------------------------------------------------
-  handle(IPC.focusStart, schemas.startFocusSchema, (input) =>
-    ctx.focus.start(input),
-  );
+  handle(IPC.focusStart, schemas.startFocusSchema, (input) => {
+    const state = ctx.focus.start(input);
+    ensureFocusWindowVisible();
+    return state;
+  });
+
+  handle(IPC.focusStartList, schemas.startFocusListSchema, (input) => {
+    const state = ctx.focus.startList(input);
+    ensureFocusWindowVisible();
+    return state;
+  });
+
+  handle(IPC.focusNext, schemas.emptyPayloadSchema, () => ctx.focus.next());
 
   handle(IPC.focusPause, schemas.emptyPayloadSchema, () => ctx.focus.pause());
   handle(IPC.focusResume, schemas.emptyPayloadSchema, () => ctx.focus.resume());
@@ -128,6 +229,33 @@ export function registerIpcHandlers(ctx: IpcContext): void {
   handle(IPC.focusSkip, schemas.emptyPayloadSchema, () => ctx.focus.skip());
   handle(IPC.focusGetState, schemas.emptyPayloadSchema, () =>
     ctx.focus.getState(),
+  );
+
+  // -------------------------------------------------------------------------
+  // Focus window
+  // -------------------------------------------------------------------------
+  handle(IPC.focusWindowShow, schemas.focusWindowShowSchema, (input) =>
+    showFocusWindow({ expanded: input.expanded }),
+  );
+  handle(IPC.focusWindowHide, schemas.emptyPayloadSchema, () =>
+    hideFocusWindow(),
+  );
+  handle(IPC.focusWindowSetExpanded, schemas.focusWindowSetExpandedSchema, (input) =>
+    setFocusWindowExpanded(input.expanded),
+  );
+  handle(
+    IPC.focusWindowSetAlwaysOnTop,
+    schemas.focusWindowSetAlwaysOnTopSchema,
+    (input) => {
+      ctx.settings.set(
+        'focusWindowAlwaysOnTop',
+        input.alwaysOnTop ? 'true' : 'false',
+      );
+      return setFocusWindowAlwaysOnTop(input.alwaysOnTop);
+    },
+  );
+  handle(IPC.focusWindowGetState, schemas.emptyPayloadSchema, () =>
+    getFocusWindowState(),
   );
 
   // -------------------------------------------------------------------------
@@ -165,6 +293,13 @@ export function registerIpcHandlers(ctx: IpcContext): void {
   handle(IPC.windowClose, schemas.emptyPayloadSchema, () => hideMainWindow());
   handle(IPC.windowIsMaximized, schemas.emptyPayloadSchema, () =>
     getMainWindowState(),
+  );
+  handle(IPC.windowShowMain, schemas.showMainWindowSchema, (input) => {
+    showMainWindowForTask(input.taskId, input.edit ?? false);
+    return null;
+  });
+  handle(IPC.windowConsumeNavigation, schemas.emptyPayloadSchema, () =>
+    consumePendingNavigation(),
   );
 
   // -------------------------------------------------------------------------

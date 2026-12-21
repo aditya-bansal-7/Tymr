@@ -1,10 +1,14 @@
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, nativeTheme, shell } from 'electron';
 import path from 'node:path';
 import {
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
 } from '../shared/constants';
-import { IPC, type WindowState } from '../shared/ipc';
+import {
+  IPC,
+  type NavigateToTaskEvent,
+  type WindowState,
+} from '../shared/ipc';
 import { broadcast } from './broadcast';
 import { hasTray } from './tray';
 
@@ -15,6 +19,7 @@ import { hasTray } from './tray';
 
 let mainWindow: BrowserWindow | null = null;
 let allowClose = false;
+let pendingNavigation: NavigateToTaskEvent | null = null;
 
 /**
  * While a tray icon exists, closing the window hides it to the tray. The
@@ -70,11 +75,13 @@ export function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: DEFAULT_WINDOW_WIDTH,
     height: DEFAULT_WINDOW_HEIGHT,
-    minWidth: 1000,
-    minHeight: 700,
+    minWidth: 960,
+    minHeight: 640,
     show: false,
+    frame: false,
+    roundedCorners: true,
     title: 'TYMR',
-    backgroundColor: '#101012',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e0e11' : '#f7f7f8',
     webPreferences: {
       // Vite bundles the preload entry to `.vite/build/preload.js`, which sits
       // next to the bundled main process file (`__dirname`).
@@ -152,6 +159,35 @@ export function showMainWindow(): BrowserWindow {
   if (!win.isVisible()) win.show();
   win.focus();
   return win;
+}
+
+/**
+ * Restores/focuses the main window and asks it to open a task's detail panel.
+ * The navigation is stored as pending until the renderer consumes it, so an
+ * event sent before the renderer has mounted can never be lost.
+ */
+export function showMainWindowForTask(
+  taskId: string | null,
+  edit = false,
+): BrowserWindow {
+  pendingNavigation = { taskId, edit };
+  const win = showMainWindow();
+  const sendIfPending = (): void => {
+    if (!pendingNavigation || win.isDestroyed()) return;
+    win.webContents.send(IPC.windowNavigateToTask, pendingNavigation);
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', sendIfPending);
+  } else {
+    sendIfPending();
+  }
+  return win;
+}
+
+export function consumePendingNavigation(): NavigateToTaskEvent {
+  const navigation = pendingNavigation ?? { taskId: null, edit: false };
+  pendingNavigation = null;
+  return navigation;
 }
 
 export function minimizeMainWindow(): void {

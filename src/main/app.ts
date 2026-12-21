@@ -5,10 +5,17 @@ import { TIMER_TICK_INTERVAL_MS } from '../shared/constants';
 import { broadcast } from './broadcast';
 import { closeDatabase, initDatabase } from './database';
 import { createFocusRepository } from './database/focus';
+import { createNoteRepository } from './database/notes';
 import { createPomodoroRepository } from './database/pomodoro';
 import { createProjectRepository } from './database/projects';
 import { createSettingsRepository } from './database/settings';
+import { createSubtaskRepository } from './database/subtasks';
 import { createTaskRepository } from './database/tasks';
+import {
+  configureFocusWindow,
+  setAllowFocusWindowClose,
+  showFocusWindow,
+} from './focus-window';
 import { registerIpcHandlers } from './ipc/register';
 import { createFocusEngine } from './services/focus-engine';
 import { createPomodoroEngine } from './services/pomodoro-engine';
@@ -57,9 +64,10 @@ function registerLifecycle(): void {
   });
 
   app.on('before-quit', () => {
-    // Allow the window to really close during shutdown (otherwise it would
+    // Allow the windows to really close during shutdown (otherwise they would
     // hide to the tray and block quitting).
     setAllowWindowClose(true);
+    setAllowFocusWindowClose(true);
   });
 
   app.on('will-quit', () => {
@@ -79,17 +87,28 @@ function startApplication(): void {
 
   const tasks = createTaskRepository(db);
   const projects = createProjectRepository(db);
+  const subtasks = createSubtaskRepository(db);
+  const notes = createNoteRepository(db);
   const focusRepo = createFocusRepository(db);
   const pomodoroRepo = createPomodoroRepository(db);
   const settings = createSettingsRepository(db);
 
   initTheme(settings);
+  configureFocusWindow({
+    alwaysOnTop: settings.get('focusWindowAlwaysOnTop') !== 'false',
+  });
 
   const focusEngine = createFocusEngine({
     repo: focusRepo,
     tasks,
+    projects,
     onState: (state) => broadcast(IPC.focusState, state),
-    onCompleted: (event) => broadcast(IPC.focusCompleted, event),
+    onCompleted: (event) => {
+      broadcast(IPC.focusCompleted, event);
+      // Completed focus sessions update the task's tracked time in SQLite, so
+      // notify every window to reload task data.
+      broadcast(IPC.dataChanged, { entity: 'tasks' });
+    },
   });
 
   const pomodoroEngine = createPomodoroEngine({
@@ -101,6 +120,8 @@ function startApplication(): void {
 
   registerIpcHandlers({
     tasks,
+    subtasks,
+    notes,
     projects,
     focus: focusEngine,
     pomodoro: pomodoroEngine,
@@ -113,7 +134,7 @@ function startApplication(): void {
   });
 
   // Recover persisted timer state before the renderer asks for it.
-  focusEngine.recover();
+  const recoveredFocus = focusEngine.recover();
   pomodoroEngine.recover();
 
   ticker = setInterval(() => {
@@ -129,11 +150,18 @@ function startApplication(): void {
 
   createTray({
     showWindow: () => showMainWindow(),
+    showFocusWindow: () => showFocusWindow({ expanded: false }),
     pauseFocus: () => focusEngine.pause(),
     resumeFocus: () => focusEngine.resume(),
     skipFocus: () => focusEngine.skip(),
     quit: () => app.quit(),
   });
+
+  // If a live focus session survived an app restart, bring the compact focus
+  // widget back up so the user can keep controlling it.
+  if (recoveredFocus.status === 'active' || recoveredFocus.status === 'paused') {
+    showFocusWindow({ expanded: false });
+  }
 
   initialized = true;
 }

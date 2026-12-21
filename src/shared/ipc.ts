@@ -58,6 +58,7 @@ export const IPC = {
   windowMaximizedChanged: 'window:maximized-changed', // main -> renderer event
   windowShowMain: 'window:show-main',
   windowNavigateToTask: 'window:navigate-to-task', // main -> main-window event
+  windowConsumeNavigation: 'window:consume-navigation',
 
   // Subtasks & notes
   subtaskList: 'subtask:list',
@@ -146,6 +147,8 @@ export interface CreateProjectInput {
 export interface StartFocusInput {
   taskId: string;
   targetDurationMs: number;
+  /** Optional list/project context so "next task" works after starting from a list. */
+  context?: FocusContextRef | null;
 }
 
 export type FocusContextType = 'status' | 'project';
@@ -205,15 +208,19 @@ export interface FocusWindowState {
 }
 
 export interface DataChangedEvent {
-  entity: 'tasks' | 'projects';
+  entity: 'tasks' | 'projects' | 'subtasks' | 'notes';
+  /** Set for task-scoped entities (subtasks / notes). */
+  taskId?: string;
 }
 
 export interface NavigateToTaskEvent {
   taskId: string | null;
+  edit?: boolean;
 }
 
 export interface ShowMainWindowInput {
   taskId: string | null;
+  edit?: boolean;
 }
 
 export interface CreateSubtaskInput {

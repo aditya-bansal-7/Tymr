@@ -25,14 +25,15 @@ interface TaskStore {
   projects: Project[];
   loading: boolean;
   error: string | null;
-  refresh: () => Promise<void>;
+  /** Reloads tasks and projects. `silent` skips the loading flag/skeleton. */
+  refresh: (silent?: boolean) => Promise<void>;
   refreshProjects: () => Promise<void>;
   addTask: (input: CreateTaskInput) => Promise<Task | null>;
   updateTask: (id: string, updates: UpdateTaskInput) => Promise<boolean>;
   toggleTask: (id: string, completed: boolean) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   reorderTasks: (status: TaskStatus, orderedIds: string[]) => Promise<void>;
-  addProject: (name: string) => Promise<Project | null>;
+  addProject: (name: string, color?: string) => Promise<Project | null>;
   clearError: () => void;
 }
 
@@ -42,15 +43,15 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
   loading: true,
   error: null,
 
-  refresh: async () => {
-    set({ loading: true, error: null });
+  refresh: async (silent = false) => {
+    if (!silent) set({ loading: true, error: null });
     try {
       const api = getApi();
       const [tasks, projects] = await Promise.all([
         api.tasks.list(),
         api.projects.list(),
       ]);
-      set({ tasks: sortTasks(tasks), projects, loading: false });
+      set({ tasks: sortTasks(tasks), projects, loading: false, error: null });
     } catch (error) {
       set({ error: toErrorMessage(error), loading: false });
     }
@@ -145,13 +146,13 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
     } catch (error) {
       // Revert to the last known persisted state.
       set({ tasks: previous, error: toErrorMessage(error) });
-      void get().refresh();
+      void get().refresh(true);
     }
   },
 
-  addProject: async (name) => {
+  addProject: async (name, color) => {
     try {
-      const project = await getApi().projects.create({ name });
+      const project = await getApi().projects.create({ name, color });
       set((state) => ({ projects: [...state.projects, project], error: null }));
       return project;
     } catch (error) {

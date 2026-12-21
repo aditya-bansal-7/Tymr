@@ -16,13 +16,17 @@ import type {
   CreateTaskInput,
   UpdateTaskInput,
 } from '../../shared/ipc';
-import type { TaskStatus } from '../../shared/constants';
+import { TASK_STATUSES, type TaskStatus } from '../../shared/constants';
 import type { AppDatabase } from './client';
 import { AppError } from '../errors';
 
 export interface TaskRepository {
   list(): Task[];
   listByStatus(status: TaskStatus): Task[];
+  /** Open tasks in a status list, ordered the same way the UI shows them. */
+  listOpenByStatus(status: TaskStatus): Task[];
+  /** Open tasks assigned to a project, ordered by status then sort order. */
+  listOpenByProject(projectId: string): Task[];
   get(id: string): Task | null;
   create(input: CreateTaskInput): Task;
   update(id: string, updates: UpdateTaskInput): Task;
@@ -82,6 +86,9 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
       .orderBy(asc(tasks.sort_order), asc(tasks.created_at))
       .all();
 
+  const statusRank = (status: TaskStatus): number =>
+    TASK_STATUSES.indexOf(status);
+
   return {
     list(): Task[] {
       return db
@@ -92,6 +99,26 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
     },
 
     listByStatus,
+
+    listOpenByStatus(status: TaskStatus): Task[] {
+      if (status === 'done') return [];
+      return listByStatus(status);
+    },
+
+    listOpenByProject(projectId: string): Task[] {
+      return db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.project_id, projectId))
+        .all()
+        .filter((task) => task.status !== 'done')
+        .sort(
+          (a, b) =>
+            statusRank(a.status) - statusRank(b.status) ||
+            (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+            a.created_at.localeCompare(b.created_at),
+        );
+    },
 
     get(id: string): Task | null {
       return db.select().from(tasks).where(eq(tasks.id, id)).get() ?? null;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
   Coffee,
@@ -16,6 +17,16 @@ import {
 import { useTimerStore } from '../../stores/timer-store';
 import { useTaskStore } from '../../stores/task-store';
 import { formatClock } from '../../lib/format';
+import { cn } from '../../lib/cn';
+import { Button } from '../../components/ui/button';
+import { ProgressBar } from '../../components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
 
 const PHASE_LABELS: Record<PomodoroType, string> = {
   work: 'Focus',
@@ -23,8 +34,15 @@ const PHASE_LABELS: Record<PomodoroType, string> = {
   long_break: 'Long Break',
 };
 
+const NO_TASK = '__none__';
+
 export { formatClock };
 
+/**
+ * Pomodoro card. All timing and phase transitions are owned by the
+ * main-process Pomodoro engine; this component only renders state and sends
+ * commands through the preload API.
+ */
 export function PomodoroTimer() {
   const pomodoro = useTimerStore((state) => state.pomodoro);
   const pomodoroEvent = useTimerStore((state) => state.pomodoroEvent);
@@ -36,7 +54,7 @@ export function PomodoroTimer() {
   const clearEvent = useTimerStore((state) => state.clearPomodoroEvent);
 
   const tasks = useTaskStore((state) => state.tasks);
-  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [selectedTaskId, setSelectedTaskId] = useState(NO_TASK);
 
   const openTasks = useMemo(
     () => tasks.filter((task) => task.status !== 'done'),
@@ -53,13 +71,14 @@ export function PomodoroTimer() {
   // If the selected task is deleted or completed, reset the selection.
   useEffect(() => {
     if (
-      selectedTaskId &&
+      selectedTaskId !== NO_TASK &&
       !openTasks.some((task) => task.id === selectedTaskId)
     ) {
-      setSelectedTaskId('');
+      setSelectedTaskId(NO_TASK);
     }
   }, [openTasks, selectedTaskId]);
 
+  const isWork = pomodoro.sessionType === 'work';
   const isActive = pomodoro.status === 'active';
   const isPaused = pomodoro.status === 'paused';
   const isLive = isActive || isPaused;
@@ -73,161 +92,205 @@ export function PomodoroTimer() {
     pomodoro.sessionType === 'long_break'
       ? LONG_BREAK_INTERVAL
       : pomodoro.cycleCount;
+  const untilLongBreak = Math.max(0, LONG_BREAK_INTERVAL - pomodoro.cycleCount);
+  const linkedTask = pomodoro.taskId
+    ? tasks.find((task) => task.id === pomodoro.taskId) ?? null
+    : null;
 
   return (
     <section
-      className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+      className="rounded-xl border border-border bg-surface p-4 shadow-xs"
       aria-label="Pomodoro timer"
     >
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {pomodoro.sessionType === 'work' ? (
-            <Timer className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-          ) : (
-            <Coffee className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-          )}
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-            {PHASE_LABELS[pomodoro.sessionType]}
-          </h2>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+              isWork ? 'bg-accent-soft text-accent' : 'bg-success-soft text-success',
+            )}
+          >
+            {isWork ? (
+              <Timer className="h-3.5 w-3.5" />
+            ) : (
+              <Coffee className="h-3.5 w-3.5" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-semibold leading-tight">
+              {PHASE_LABELS[pomodoro.sessionType]}
+            </p>
+            <p className="text-[10px] font-medium uppercase tracking-wider text-fg-subtle">
+              {pomodoro.status === 'idle'
+                ? 'Pomodoro ready'
+                : pomodoro.autoStarted
+                  ? 'Auto-started'
+                  : isPaused
+                    ? 'Paused'
+                    : 'In progress'}
+            </p>
+          </div>
         </div>
         <div
-          className="flex items-center gap-1"
+          className="flex shrink-0 items-center gap-1"
           title={`${pomodoro.cycleCount}/${LONG_BREAK_INTERVAL} work sessions in this cycle`}
         >
           {Array.from({ length: LONG_BREAK_INTERVAL }, (_, index) => (
             <span
               key={index}
-              className={`h-2 w-2 rounded-full ${
+              className={cn(
+                'h-1.5 w-1.5 rounded-full transition-colors',
                 index < cycleCount
-                  ? 'bg-blue-600 dark:bg-blue-400'
-                  : 'bg-gray-200 dark:bg-gray-600'
-              }`}
+                  ? isWork
+                    ? 'bg-accent'
+                    : 'bg-success'
+                  : 'bg-border-strong',
+              )}
             />
           ))}
         </div>
       </div>
 
-      {pomodoroEvent && (
-        <div
-          className="mb-4 flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800 dark:bg-blue-900/30 dark:text-blue-200"
-          role="status"
-        >
-          <span>
-            {pomodoroEvent.status === 'skipped'
-              ? `${PHASE_LABELS[pomodoroEvent.sessionType]} skipped.`
-              : `${PHASE_LABELS[pomodoroEvent.sessionType]} complete!`}{' '}
-            Next up: {PHASE_LABELS[pomodoroEvent.nextSessionType]}.
-          </span>
-          <button
-            type="button"
-            onClick={clearEvent}
-            className="rounded p-0.5 hover:bg-blue-100 dark:hover:bg-blue-900/50"
-            aria-label="Dismiss notification"
+      <AnimatePresence initial={false}>
+        {pomodoroEvent ? (
+          <motion.div
+            initial={{ opacity: 0, height: 0, marginTop: 0 }}
+            animate={{ opacity: 1, height: 'auto', marginTop: 12 }}
+            exit={{ opacity: 0, height: 0, marginTop: 0 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="overflow-hidden"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <div
+              className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface-subtle/60 px-2.5 py-2 text-[12px] leading-snug text-fg-muted"
+              role="status"
+            >
+              <span>
+                {pomodoroEvent.status === 'skipped'
+                  ? `${PHASE_LABELS[pomodoroEvent.sessionType]} skipped.`
+                  : `${PHASE_LABELS[pomodoroEvent.sessionType]} complete.`}{' '}
+                Next up: {PHASE_LABELS[pomodoroEvent.nextSessionType]}.
+              </span>
+              <button
+                type="button"
+                onClick={clearEvent}
+                className="rounded-sm p-0.5 text-fg-subtle transition-colors hover:bg-surface-subtle hover:text-fg"
+                aria-label="Dismiss notification"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      <div className="mt-4 flex items-end justify-between gap-2">
+        <span className="text-[40px] font-semibold leading-none tracking-tight tabular-nums text-fg">
+          {formatClock(pomodoro.remainingTime)}
+        </span>
+        <div className="pb-0.5 text-right text-[11px] leading-relaxed text-fg-muted">
+          <div>
+            {Math.round((POMODORO_DURATIONS[pomodoro.sessionType] ?? 0) / 60_000)} min
+          </div>
+          {isLive ? (
+            <div className="text-fg-subtle">
+              {Math.max(1, Math.ceil(pomodoro.remainingTime / 60_000))} min left
+            </div>
+          ) : null}
         </div>
-      )}
-
-      <div className="mb-1 text-4xl font-bold tabular-nums text-gray-900 dark:text-white">
-        {formatClock(pomodoro.remainingTime)}
-      </div>
-      <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-        {pomodoro.status === 'idle'
-          ? `Ready · ${Math.round(
-              (POMODORO_DURATIONS[pomodoro.sessionType] ?? 0) / 60000,
-            )} min`
-          : `${PHASE_LABELS[pomodoro.sessionType]} · ${
-              pomodoro.autoStarted ? 'auto-started' : 'in progress'
-            }`}
-      </p>
-
-      <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-        <div
-          className={`h-full rounded-full transition-[width] duration-500 ${
-            pomodoro.sessionType === 'work'
-              ? 'bg-blue-600 dark:bg-blue-400'
-              : 'bg-emerald-500'
-          }`}
-          style={{ width: `${progress * 100}%` }}
-        />
       </div>
 
-      {!isLive && pomodoro.sessionType === 'work' && (
-        <div className="mb-4">
+      <ProgressBar
+        value={progress}
+        className="mt-3"
+        indicatorClassName={isWork ? 'bg-accent' : 'bg-success'}
+        label="Pomodoro progress"
+      />
+
+      {!isLive && isWork ? (
+        <div className="mt-3.5 space-y-1">
           <label
             htmlFor="pomodoro-task"
-            className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+            className="block text-[11px] font-medium text-fg-subtle"
           >
             Link to task (optional)
           </label>
-          <select
-            id="pomodoro-task"
-            value={selectedTaskId}
-            onChange={(event) => setSelectedTaskId(event.target.value)}
-            className="w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-          >
-            <option value="">No task</option>
-            {openTasks.map((task) => (
-              <option key={task.id} value={task.id}>
-                {task.title}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedTaskId} onValueChange={setSelectedTaskId}>
+            <SelectTrigger id="pomodoro-task" className="h-8 text-[12.5px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_TASK}>No task</SelectItem>
+              {openTasks.map((task) => (
+                <SelectItem key={task.id} value={task.id}>
+                  {task.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-      )}
+      ) : linkedTask ? (
+        <p className="mt-3 truncate text-[11px] text-fg-muted" title={linkedTask.title}>
+          Linked to <span className="font-medium text-fg">{linkedTask.title}</span>
+        </p>
+      ) : null}
 
-      <div className="flex gap-2">
+      <div className="mt-3.5 flex items-center gap-2">
         {!isLive ? (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
+            className="h-8 flex-1"
             onClick={() =>
-              void start(pomodoro.sessionType, selectedTaskId || null)
+              void start(
+                pomodoro.sessionType,
+                selectedTaskId === NO_TASK ? null : selectedTaskId,
+              )
             }
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
           >
-            <Play className="h-4 w-4" />
+            <Play />
             Start {PHASE_LABELS[pomodoro.sessionType]}
-          </button>
+          </Button>
         ) : (
           <>
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              className="h-8 flex-1"
               onClick={() => void (isActive ? pause() : resume())}
-              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
             >
-              {isActive ? (
-                <Pause className="h-4 w-4" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
+              {isActive ? <Pause /> : <Play />}
               {isActive ? 'Pause' : 'Resume'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 px-2.5 text-xs"
               onClick={() => void complete()}
               title="Finish this session now. Early finishes do not count toward the session counter."
-              className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2 />
               Finish
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              className="h-8 w-8"
               onClick={() => void skip()}
+              aria-label="Skip this session"
               title="Skip this session (does not count)"
-              className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             >
-              <SkipForward className="h-4 w-4" />
-              Skip
-            </button>
+              <SkipForward />
+            </Button>
           </>
         )}
       </div>
 
-      <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
-        Completed work sessions: {pomodoro.completedWorkSessions} ·{' '}
-        {LONG_BREAK_INTERVAL - pomodoro.cycleCount} until long break
+      <p className="mt-3 text-[11px] leading-relaxed text-fg-subtle">
+        {pomodoro.completedWorkSessions} work{' '}
+        {pomodoro.completedWorkSessions === 1 ? 'session' : 'sessions'} completed
+        {pomodoro.sessionType === 'long_break'
+          ? ' · long break in progress'
+          : ` · ${untilLongBreak} until long break`}
       </p>
     </section>
   );

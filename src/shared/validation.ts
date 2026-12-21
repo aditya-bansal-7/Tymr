@@ -98,14 +98,73 @@ export const createProjectSchema = z.object({
   icon: z.string().max(100).optional(),
 });
 
+const focusDurationSchema = z
+  .number()
+  .int()
+  .min(MIN_FOCUS_DURATION_MS)
+  .max(MAX_FOCUS_DURATION_MS);
+
+const focusContextSchema = z.object({
+  type: z.enum(['status', 'project']),
+  id: idSchema,
+});
+
 export const startFocusSchema = z.object({
   taskId: idSchema,
-  targetDurationMs: z
-    .number()
-    .int()
-    .min(MIN_FOCUS_DURATION_MS)
-    .max(MAX_FOCUS_DURATION_MS),
+  targetDurationMs: focusDurationSchema,
+  context: focusContextSchema.nullable().optional(),
 });
+
+export const startFocusListSchema = z.object({
+  contextType: z.enum(['status', 'project']),
+  contextId: idSchema,
+  targetDurationMs: focusDurationSchema.optional(),
+});
+
+export const focusWindowShowSchema = z.object({
+  expanded: z.boolean(),
+});
+
+export const focusWindowSetExpandedSchema = z.object({
+  expanded: z.boolean(),
+});
+
+export const focusWindowSetAlwaysOnTopSchema = z.object({
+  alwaysOnTop: z.boolean(),
+});
+
+export const showMainWindowSchema = z.object({
+  taskId: idSchema.nullable(),
+  edit: z.boolean().optional(),
+});
+
+export const subtaskListSchema = z.object({ taskId: idSchema });
+
+export const createSubtaskSchema = z.object({
+  taskId: idSchema,
+  title: z.string().trim().min(1, 'Subtask title is required').max(500),
+});
+
+export const toggleSubtaskSchema = z.object({
+  id: idSchema,
+  completed: z.boolean(),
+});
+
+export const deleteSubtaskSchema = z.object({ id: idSchema });
+
+export const noteListSchema = z.object({ taskId: idSchema });
+
+export const createNoteSchema = z.object({
+  taskId: idSchema,
+  content: z.string().trim().min(1, 'Note cannot be empty').max(20_000),
+});
+
+export const updateNoteSchema = z.object({
+  id: idSchema,
+  content: z.string().trim().min(1, 'Note cannot be empty').max(20_000),
+});
+
+export const deleteNoteSchema = z.object({ id: idSchema });
 
 export const startPomodoroSchema = z.object({
   sessionType: pomodoroTypeSchema,
