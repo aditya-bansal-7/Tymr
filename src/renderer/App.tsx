@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MotionConfig, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { AlertCircle, X } from 'lucide-react';
 import { STATUS_LABELS, type TaskStatus } from '../shared/constants';
@@ -13,7 +14,7 @@ import type { Task } from '../shared/schemas/task-schema';
 import { getApi, toErrorMessage } from './api';
 import { formatDurationMs } from './lib/format';
 import { focusTargetForTask } from './lib/focus';
-import { VIEW_TITLES, type AppView } from './lib/views';
+import { VIEW_TITLES, viewKey, type AppView } from './lib/views';
 import { useTaskStore } from './stores/task-store';
 import { useTimerStore } from './stores/timer-store';
 import { useThemeStore } from './stores/theme-store';
@@ -25,7 +26,9 @@ import { TaskCreateDialog } from './features/tasks/TaskCreateDialog';
 import { TaskDetailPanel } from './features/tasks/TaskDetailPanel';
 import { DashboardView } from './features/views/DashboardView';
 import { StatusListView } from './features/views/StatusListView';
+import { ThisWeekView } from './features/views/ThisWeekView';
 import { UpcomingView } from './features/views/UpcomingView';
+import { TemplatesView } from './features/views/TemplatesView';
 import { ProjectsView } from './features/views/ProjectsView';
 import { ProjectView } from './features/views/ProjectView';
 import { ReportsView } from './features/views/ReportsView';
@@ -365,6 +368,9 @@ export function App() {
     const pending = pendingFocus;
     setPendingFocus(null);
     if (!pending) return;
+    // Interrupt the current session first so its elapsed duration is saved
+    // and the task is marked paused before starting the next task.
+    await useTimerStore.getState().focusInterrupt();
     if (pending.kind === 'task') {
       await startTaskFocus(pending.task, pending.context);
     } else {
@@ -542,6 +548,20 @@ export function App() {
         />
       );
     }
+    if (view.kind === 'status' && view.status === 'this_week') {
+      return (
+        <ThisWeekView
+          tasks={tasks}
+          projects={projects}
+          activeFocusTaskId={liveFocus ? focus.taskId : null}
+          onOpenTask={handleOpenTask}
+          onToggle={handleToggle}
+          onFocusTask={requestTaskFocus}
+          onCreate={handleCreate}
+          onUpdate={handleUpdate}
+        />
+      );
+    }
     if (view.kind === 'status') {
       return (
         <StatusListView
@@ -577,6 +597,9 @@ export function App() {
           onDelete={handleDeleteRequest}
         />
       );
+    }
+    if (view.kind === 'templates') {
+      return <TemplatesView />;
     }
     if (view.kind === 'projects') {
       return (
@@ -624,7 +647,8 @@ export function App() {
   };
 
   return (
-    <TooltipProvider>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider>
       <div className="flex h-screen overflow-hidden bg-canvas text-fg">
         <Sidebar
           activeView={view}
@@ -694,7 +718,14 @@ export function App() {
                   </div>
                 ) : null}
 
-                {renderView()}
+                <motion.div
+                  key={viewKey(view)}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                >
+                  {renderView()}
+                </motion.div>
               </div>
             </main>
 
@@ -814,5 +845,6 @@ export function App() {
         ) : null}
       </div>
     </TooltipProvider>
+    </MotionConfig>
   );
 }

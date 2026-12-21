@@ -4,6 +4,7 @@ export type AppView =
   | { kind: 'dashboard' }
   | { kind: 'status'; status: TaskStatus }
   | { kind: 'upcoming' }
+  | { kind: 'templates' }
   | { kind: 'projects' }
   | { kind: 'project'; projectId: string }
   | { kind: 'reports' }
@@ -19,6 +20,7 @@ export const VIEW_TITLES: Record<AppView['kind'], string> = {
   dashboard: 'Today',
   status: 'Tasks',
   upcoming: 'Upcoming',
+  templates: 'Saved Lists',
   projects: 'Projects',
   project: 'Project',
   reports: 'Reports',

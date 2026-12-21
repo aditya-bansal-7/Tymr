@@ -5,6 +5,7 @@ import {
   POMODORO_TYPES,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  TASK_WORK_STATUSES,
 } from './constants';
 
 /**
@@ -29,13 +30,17 @@ const timeOfDaySchema = z
   .nullable();
 
 export const taskStatusSchema = z.enum(TASK_STATUSES);
+export const taskWorkStatusSchema = z.enum(TASK_WORK_STATUSES);
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
 export const pomodoroTypeSchema = z.enum(POMODORO_TYPES);
+
+const tagsArraySchema = z.array(z.string().trim().min(1).max(60)).max(30).nullable();
 
 const taskFields = {
   title: z.string().trim().min(1, 'Title is required').max(500),
   description: z.string().max(10_000).nullable(),
   status: taskStatusSchema,
+  workStatus: taskWorkStatusSchema,
   priority: taskPrioritySchema,
   listId: idSchema.nullable(),
   projectId: idSchema.nullable(),
@@ -44,12 +49,15 @@ const taskFields = {
   scheduledStartTime: timeOfDaySchema,
   dueDate: isoDateSchema,
   recurrence: z.enum(['none', 'daily', 'weekly', 'monthly']).nullable(),
+  tags: tagsArraySchema,
+  templateId: idSchema.nullable(),
 };
 
 export const createTaskSchema = z.object({
   title: taskFields.title,
   description: taskFields.description.optional(),
   status: taskFields.status.optional(),
+  workStatus: taskFields.workStatus.optional(),
   priority: taskFields.priority.optional(),
   listId: taskFields.listId.optional(),
   projectId: taskFields.projectId.optional(),
@@ -58,6 +66,8 @@ export const createTaskSchema = z.object({
   scheduledStartTime: taskFields.scheduledStartTime.optional(),
   dueDate: taskFields.dueDate.optional(),
   recurrence: taskFields.recurrence.optional(),
+  tags: taskFields.tags.optional(),
+  templateId: taskFields.templateId.optional(),
 });
 
 export const updateTaskSchema = z.object({
@@ -66,6 +76,7 @@ export const updateTaskSchema = z.object({
     title: taskFields.title.optional(),
     description: taskFields.description.optional(),
     status: taskFields.status.optional(),
+    workStatus: taskFields.workStatus.optional(),
     priority: taskFields.priority.optional(),
     listId: taskFields.listId.optional(),
     projectId: taskFields.projectId.optional(),
@@ -74,6 +85,7 @@ export const updateTaskSchema = z.object({
     scheduledStartTime: taskFields.scheduledStartTime.optional(),
     dueDate: taskFields.dueDate.optional(),
     recurrence: taskFields.recurrence.optional(),
+    tags: taskFields.tags.optional(),
   }),
 });
 
@@ -178,6 +190,71 @@ export type ReorderTasksPayload = z.infer<typeof reorderTasksSchema>;
 export type CreateProjectPayload = z.infer<typeof createProjectSchema>;
 export type StartFocusPayload = z.infer<typeof startFocusSchema>;
 export type StartPomodoroPayload = z.infer<typeof startPomodoroSchema>;
+
+export const listFocusSessionsSchema = z
+  .object({ taskId: idSchema.optional() })
+  .optional()
+  .transform((v) => v ?? {});
+
+export const createTemplateSchema = z.object({
+  name: z.string().trim().min(1, 'Template name is required').max(200),
+  description: z.string().max(2000).nullable().optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Expected a hex colour')
+    .optional(),
+});
+
+export const updateTemplateSchema = z.object({
+  id: idSchema,
+  updates: z.object({
+    name: z.string().trim().min(1).max(200).optional(),
+    description: z.string().max(2000).nullable().optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Expected a hex colour')
+      .optional(),
+  }),
+});
+
+export const reorderTemplatesSchema = z.object({
+  orderedIds: z.array(idSchema).min(1).max(500),
+});
+
+export const createTemplateTaskSchema = z.object({
+  templateId: idSchema,
+  title: taskFields.title,
+  description: taskFields.description.optional(),
+  estimatedDuration: taskFields.estimatedDuration.optional(),
+  priority: taskPrioritySchema.optional(),
+  tags: tagsArraySchema.optional(),
+  subtasks: z.array(z.string().trim().min(1).max(500)).max(50).nullable().optional(),
+});
+
+export const updateTemplateTaskSchema = z.object({
+  id: idSchema,
+  updates: z.object({
+    title: taskFields.title.optional(),
+    description: taskFields.description.optional(),
+    estimatedDuration: taskFields.estimatedDuration.optional(),
+    priority: taskPrioritySchema.optional(),
+    tags: tagsArraySchema.optional(),
+    subtasks: z.array(z.string().trim().min(1).max(500)).max(50).nullable().optional(),
+  }),
+});
+
+export const reorderTemplateTasksSchema = z.object({
+  templateId: idSchema,
+  orderedIds: z.array(idSchema).min(1).max(500),
+});
+
+export const applyTemplateSchema = z.object({
+  templateId: idSchema,
+  targetStatus: taskStatusSchema.optional(),
+  scheduledDate: isoDateSchema.optional(),
+  templateTaskIds: z.array(idSchema).max(500).optional(),
+  force: z.boolean().optional(),
+});
 
 /** Human-readable validation error used in IPC failure envelopes. */
 export function formatZodError(error: z.ZodError): string {

@@ -1,11 +1,22 @@
-import type { Project, Subtask, Task, TaskNote } from './schemas/task-schema';
+import type {
+  FocusSession,
+  Project,
+  Subtask,
+  Task,
+  TaskNote,
+  TaskTemplate,
+  TemplateTask,
+} from './schemas/task-schema';
 import type { TaskStatus } from './constants';
 import type {
   AppInfo,
+  ApplyTemplateInput,
   CreateNoteInput,
   CreateProjectInput,
   CreateSubtaskInput,
   CreateTaskInput,
+  CreateTemplateInput,
+  CreateTemplateTaskInput,
   DataChangedEvent,
   FocusCompletedEvent,
   FocusTimerState,
@@ -22,6 +33,8 @@ import type {
   Unsubscribe,
   UpdateNoteInput,
   UpdateTaskInput,
+  UpdateTemplateInput,
+  UpdateTemplateTaskInput,
   WindowState,
 } from './ipc';
 
@@ -63,9 +76,24 @@ export interface TymrApi {
     resume(): Promise<FocusTimerState>;
     complete(): Promise<FocusTimerState>;
     skip(): Promise<FocusTimerState>;
+    interrupt(): Promise<FocusTimerState>;
+    listSessions(taskId?: string): Promise<FocusSession[]>;
     getState(): Promise<FocusTimerState>;
     onState(callback: (state: FocusTimerState) => void): Unsubscribe;
     onCompleted(callback: (event: FocusCompletedEvent) => void): Unsubscribe;
+  };
+  templates: {
+    list(): Promise<Array<TaskTemplate & { tasks: TemplateTask[] }>>;
+    create(input: CreateTemplateInput): Promise<TaskTemplate>;
+    update(id: string, updates: UpdateTemplateInput): Promise<TaskTemplate>;
+    remove(id: string): Promise<void>;
+    duplicate(id: string): Promise<TaskTemplate & { tasks: TemplateTask[] }>;
+    reorder(orderedIds: string[]): Promise<void>;
+    createTask(input: CreateTemplateTaskInput): Promise<TemplateTask>;
+    updateTask(id: string, updates: UpdateTemplateTaskInput): Promise<TemplateTask>;
+    removeTask(id: string): Promise<void>;
+    reorderTasks(templateId: string, orderedIds: string[]): Promise<TemplateTask[]>;
+    apply(input: ApplyTemplateInput): Promise<{ created: Task[]; alreadyApplied: boolean }>;
   };
   focusWindow: {
     show(input?: { expanded?: boolean }): Promise<FocusWindowState>;

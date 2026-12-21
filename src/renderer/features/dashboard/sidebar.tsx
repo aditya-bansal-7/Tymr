@@ -1,6 +1,7 @@
 import { useMemo, type ComponentType } from 'react';
 import {
   BarChart3,
+  Bookmark,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -216,6 +217,11 @@ export function Sidebar({
       label: 'Upcoming',
       Icon: CalendarClock,
       count: counts.upcoming,
+    },
+    {
+      view: { kind: 'templates' },
+      label: 'Saved Lists',
+      Icon: Bookmark,
     },
     {
       view: { kind: 'status', status: 'done' },

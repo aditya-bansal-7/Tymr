@@ -16,7 +16,11 @@ import type {
   CreateTaskInput,
   UpdateTaskInput,
 } from '../../shared/ipc';
-import { TASK_STATUSES, type TaskStatus } from '../../shared/constants';
+import {
+  TASK_STATUSES,
+  type TaskStatus,
+  type TaskWorkStatus,
+} from '../../shared/constants';
 import type { AppDatabase } from './client';
 import { AppError } from '../errors';
 
@@ -34,6 +38,7 @@ export interface TaskRepository {
   toggle(id: string, completed: boolean): Task;
   reorder(status: TaskStatus, orderedIds: string[]): Task[];
   addActualMinutes(id: string, minutes: number): Task | null;
+  setWorkStatus(id: string, workStatus: TaskWorkStatus, touchLastWorked?: boolean): Task | null;
 }
 
 const nowIso = (): string => new Date().toISOString();
@@ -136,6 +141,8 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
         title: input.title,
         description: input.description ?? null,
         status,
+        work_status:
+          input.workStatus ?? (status === 'done' ? 'completed' : 'not_started'),
         priority: input.priority ?? 'medium',
         project_id: projectId,
         list_id: listId,
@@ -145,6 +152,8 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
         scheduled_start_time: input.scheduledStartTime ?? null,
         due_date: input.dueDate ?? null,
         recurrence: input.recurrence ?? null,
+        tags: input.tags ? JSON.stringify(input.tags) : null,
+        template_id: input.templateId ?? null,
         sort_order: nextSortOrder(status),
         created_at: now,
         updated_at: now,
@@ -184,6 +193,10 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
       }
       if (updates.dueDate !== undefined) patch.due_date = updates.dueDate;
       if (updates.recurrence !== undefined) patch.recurrence = updates.recurrence;
+      if (updates.workStatus !== undefined) patch.work_status = updates.workStatus;
+      if (updates.tags !== undefined) {
+        patch.tags = updates.tags ? JSON.stringify(updates.tags) : null;
+      }
 
       if (updates.status !== undefined && updates.status !== current.status) {
         patch.status = updates.status;
@@ -191,10 +204,14 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
           patch.completed_at = current.completed_at ?? now;
           patch.previous_status =
             current.status === 'done' ? current.previous_status : current.status;
+          if (updates.workStatus === undefined) patch.work_status = 'completed';
         } else {
           patch.completed_at = null;
           patch.previous_status = null;
           patch.sort_order = nextSortOrder(updates.status);
+          if (current.status === 'done' && updates.workStatus === undefined) {
+            patch.work_status = 'not_started';
+          }
         }
       }
 
@@ -238,6 +255,7 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
           .update(tasks)
           .set({
             status: 'done',
+            work_status: 'completed',
             previous_status: current.status,
             completed_at: now,
             updated_at: now,
@@ -256,6 +274,7 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
         .update(tasks)
         .set({
           status: restored,
+          work_status: current.actual_duration > 0 ? 'paused' : 'not_started',
           previous_status: null,
           completed_at: null,
           sort_order: nextSortOrder(restored),
@@ -280,14 +299,39 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
     },
 
     addActualMinutes(id: string, minutes: number): Task | null {
+      const now = nowIso();
       if (minutes <= 0) return this.get(id);
       return (
         db
           .update(tasks)
           .set({
             actual_duration: sql`COALESCE(${tasks.actual_duration}, 0) + ${minutes}`,
-            updated_at: nowIso(),
+            last_worked_at: now,
+            updated_at: now,
           })
+          .where(eq(tasks.id, id))
+          .returning()
+          .get() ?? null
+      );
+    },
+
+    setWorkStatus(
+      id: string,
+      workStatus: TaskWorkStatus,
+      touchLastWorked = false,
+    ): Task | null {
+      const existing = this.get(id);
+      if (!existing) return null;
+      const now = nowIso();
+      const patch: Partial<NewTask> = {
+        work_status: workStatus,
+        updated_at: now,
+      };
+      if (touchLastWorked) patch.last_worked_at = now;
+      return (
+        db
+          .update(tasks)
+          .set(patch)
           .where(eq(tasks.id, id))
           .returning()
           .get() ?? null

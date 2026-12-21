@@ -224,36 +224,79 @@
   }
 
   .tymr-workspace-bg {
+    position: relative;
     background:
       radial-gradient(
-        820px 440px at 6% -8%,
-        rgba(184, 243, 107, 0.042),
+        860px 460px at 8% -6%,
+        rgba(184, 243, 107, 0.055),
         transparent 62%
+      ),
+      radial-gradient(
+        680px 420px at 88% 4%,
+        rgba(198, 167, 247, 0.038),
+        transparent 58%
+      ),
+      radial-gradient(
+        560px 380px at 52% 95%,
+        rgba(131, 184, 245, 0.025),
+        transparent 65%
       ),
       linear-gradient(180deg, var(--workspace) 0%, var(--canvas) 100%);
   }
 
   :root:not(.dark) .tymr-workspace-bg {
-    background: linear-gradient(180deg, var(--workspace) 0%, var(--canvas) 100%);
+    background:
+      radial-gradient(
+        860px 460px at 8% -6%,
+        rgba(77, 143, 18, 0.055),
+        transparent 62%
+      ),
+      radial-gradient(
+        680px 420px at 88% 4%,
+        rgba(139, 92, 246, 0.045),
+        transparent 58%
+      ),
+      radial-gradient(
+        560px 380px at 52% 95%,
+        rgba(37, 99, 235, 0.03),
+        transparent 65%
+      ),
+      linear-gradient(180deg, var(--workspace) 0%, var(--canvas) 100%);
   }
 
   .tymr-focus-bg {
     background:
       radial-gradient(
-        680px 420px at 50% 18%,
-        rgba(184, 243, 107, 0.06),
+        720px 440px at 50% 18%,
+        rgba(184, 243, 107, 0.075),
         transparent 65%
       ),
       radial-gradient(
-        520px 360px at 50% 85%,
-        rgba(131, 184, 245, 0.03),
+        560px 380px at 22% 82%,
+        rgba(198, 167, 247, 0.035),
+        transparent 70%
+      ),
+      radial-gradient(
+        520px 360px at 80% 80%,
+        rgba(131, 184, 245, 0.035),
         transparent 70%
       ),
       #0c0d0f;
   }
 
   :root:not(.dark) .tymr-focus-bg {
-    background: linear-gradient(180deg, #ffffff 0%, #f5f6f8 100%);
+    background:
+      radial-gradient(
+        720px 440px at 50% 18%,
+        rgba(77, 143, 18, 0.07),
+        transparent 65%
+      ),
+      radial-gradient(
+        560px 380px at 22% 82%,
+        rgba(139, 92, 246, 0.045),
+        transparent 70%
+      ),
+      linear-gradient(180deg, #fafbfc 0%, #f1f3f6 100%);
   }
 
   .tabular-nums {

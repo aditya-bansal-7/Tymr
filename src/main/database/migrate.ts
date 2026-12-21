@@ -19,7 +19,7 @@ import {
  *  - Data fix-ups run once and are recorded in `app_meta`.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export interface MigrationResult {
   createdTables: string[];
@@ -151,6 +151,20 @@ function runDataMigrations(
     }
     markDataMigration(sqlite, 'backfill_session_columns_v1');
     applied.push('backfill_session_columns_v1');
+  }
+
+  if (!hasDataMigration(sqlite, 'backfill_work_status_v1')) {
+    const columns = listColumns(sqlite, 'tasks');
+    if (columns.has('work_status')) {
+      sqlite.exec(`
+        UPDATE tasks SET work_status = 'completed'
+          WHERE status = 'done' AND (work_status IS NULL OR work_status = 'not_started');
+        UPDATE tasks SET work_status = 'not_started'
+          WHERE status <> 'done' AND work_status IS NULL;
+      `);
+    }
+    markDataMigration(sqlite, 'backfill_work_status_v1');
+    applied.push('backfill_work_status_v1');
   }
 }
 

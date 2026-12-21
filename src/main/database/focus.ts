@@ -19,6 +19,7 @@ export interface FocusSessionPatch {
 export interface FocusRepository {
   getOpen(): FocusSession | null;
   getOpenAll(): FocusSession[];
+  list(taskId?: string): FocusSession[];
   get(id: string): FocusSession | null;
   getLatest(): FocusSession | null;
   create(input: {
@@ -51,6 +52,22 @@ export function createFocusRepository(db: AppDatabase): FocusRepository {
         .select()
         .from(focusSessions)
         .where(inArray(focusSessions.status, ['active', 'paused']))
+        .orderBy(desc(focusSessions.created_at))
+        .all();
+    },
+
+    list(taskId?: string): FocusSession[] {
+      if (taskId) {
+        return db
+          .select()
+          .from(focusSessions)
+          .where(eq(focusSessions.task_id, taskId))
+          .orderBy(desc(focusSessions.created_at))
+          .all();
+      }
+      return db
+        .select()
+        .from(focusSessions)
         .orderBy(desc(focusSessions.created_at))
         .all();
     },

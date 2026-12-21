@@ -92,9 +92,26 @@ const api: TymrApi = {
     resume: () => invoke(IPC.focusResume),
     complete: () => invoke(IPC.focusComplete),
     skip: () => invoke(IPC.focusSkip),
+    interrupt: () => invoke(IPC.focusInterrupt),
+    listSessions: (taskId) => invoke(IPC.focusListSessions, { taskId }),
     getState: () => invoke(IPC.focusGetState),
     onState: (callback) => subscribe(IPC.focusState, callback),
     onCompleted: (callback) => subscribe(IPC.focusCompleted, callback),
+  },
+
+  templates: {
+    list: () => invoke(IPC.templateList),
+    create: (input) => invoke(IPC.templateCreate, input),
+    update: (id, updates) => invoke(IPC.templateUpdate, { id, updates }),
+    remove: (id) => invoke(IPC.templateDelete, { id }),
+    duplicate: (id) => invoke(IPC.templateDuplicate, { id }),
+    reorder: (orderedIds) => invoke(IPC.templateReorder, { orderedIds }),
+    createTask: (input) => invoke(IPC.templateTaskCreate, input),
+    updateTask: (id, updates) => invoke(IPC.templateTaskUpdate, { id, updates }),
+    removeTask: (id) => invoke(IPC.templateTaskDelete, { id }),
+    reorderTasks: (templateId, orderedIds) =>
+      invoke(IPC.templateTaskReorder, { templateId, orderedIds }),
+    apply: (input) => invoke(IPC.templateApply, input),
   },
 
   focusWindow: {

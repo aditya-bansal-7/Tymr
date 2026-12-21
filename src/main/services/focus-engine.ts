@@ -40,7 +40,8 @@ export interface FocusEngineDeps {
   tasks: Pick<
     TaskRepository,
     'get' | 'addActualMinutes' | 'listOpenByStatus' | 'listOpenByProject'
-  >;
+  > &
+    Partial<Pick<TaskRepository, 'setWorkStatus'>>;
   projects: Pick<ProjectRepository, 'get'>;
   now?: Clock;
   onState?: (state: FocusTimerState) => void;
@@ -58,6 +59,7 @@ export interface FocusEngine {
   resume(): FocusTimerState;
   complete(): FocusTimerState;
   skip(): FocusTimerState;
+  interrupt(): FocusTimerState;
   /** Called by the main-process ticker. Completes the session at target. */
   tick(): void;
   /** Restores persisted sessions after an application restart. */
@@ -205,7 +207,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
 
   const finalize = (
     row: FocusSession,
-    status: 'completed' | 'skipped',
+    status: 'completed' | 'skipped' | 'interrupted',
   ): { updated: FocusSession; elapsed: number; event: FocusCompletedEvent } => {
     const at = now();
     const elapsed = clamp(rawElapsed(row, at), 0, row.target_duration);
@@ -217,10 +219,14 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       elapsed_time: elapsed,
     });
 
-    if (status === 'completed') {
+    if (status === 'completed' || status === 'interrupted') {
       const minutes = Math.round(elapsed / 60_000);
       if (minutes > 0) {
         tasks.addActualMinutes(row.task_id, minutes);
+      }
+      const existing = tasks.get(row.task_id);
+      if (existing && existing.status !== 'done') {
+        tasks.setWorkStatus?.(row.task_id, 'paused', minutes > 0);
       }
     }
 
@@ -282,6 +288,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         contextType,
         contextId,
       });
+      tasks.setWorkStatus?.(input.taskId, 'in_progress', true);
 
       const state = buildState(created);
       emitState(state);
@@ -323,6 +330,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         contextType: input.contextType,
         contextId: input.contextId,
       });
+      tasks.setWorkStatus?.(first.id, 'in_progress', true);
 
       const state = buildState(created);
       emitState(state);
@@ -375,6 +383,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         contextType: row.context_type,
         contextId: row.context_id,
       });
+      tasks.setWorkStatus?.(nextTask.id, 'in_progress', true);
 
       const state = buildState(created);
       emitState(state);
@@ -393,6 +402,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         paused_at: String(at),
         elapsed_time: elapsed,
       });
+      tasks.setWorkStatus?.(row.task_id, 'paused');
       const state = buildState(updated);
       emitState(state);
       return state;
@@ -411,6 +421,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         paused_at: null,
         paused_duration: (row.paused_duration ?? 0) + pausedDelta,
       });
+      tasks.setWorkStatus?.(row.task_id, 'in_progress', true);
       const state = buildState(updated);
       emitState(state);
       return state;
@@ -432,6 +443,17 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       if (!row) return buildState(null);
 
       const { event } = finalize(row, 'skipped');
+      deps.onCompleted?.(event);
+      const idle = idleFocusState();
+      emitState(idle);
+      return idle;
+    },
+
+    interrupt(): FocusTimerState {
+      const row = repo.getOpen();
+      if (!row) return buildState(null);
+
+      const { event } = finalize(row, 'interrupted');
       deps.onCompleted?.(event);
       const idle = idleFocusState();
       emitState(idle);

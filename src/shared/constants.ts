@@ -18,6 +18,24 @@ export const TASK_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
+export const TASK_WORK_STATUSES = [
+  'not_started',
+  'in_progress',
+  'paused',
+  'completed',
+  'cancelled',
+] as const;
+
+export type TaskWorkStatus = (typeof TASK_WORK_STATUSES)[number];
+
+export const WORK_STATUS_LABELS: Record<TaskWorkStatus, string> = {
+  not_started: 'Not Started',
+  in_progress: 'In Progress',
+  paused: 'Paused',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   inbox: 'Inbox',
   backlog: 'Backlog',

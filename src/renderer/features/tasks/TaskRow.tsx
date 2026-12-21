@@ -71,13 +71,30 @@ export function TaskRow({
   const isDone = task.status === 'done';
   const priority = PRIORITY_META[task.priority];
   const overdue = !isDone && isOverdue(task.due_date);
+  let tags: string[] = [];
+  if (task.tags) {
+    try {
+      const parsed = JSON.parse(task.tags) as unknown;
+      if (Array.isArray(parsed)) {
+        tags = parsed.filter((t): t is string => typeof t === 'string');
+      }
+    } catch {
+      tags = [];
+    }
+  }
+  const estimated = task.estimated_duration ?? 0;
+  const actual = task.actual_duration ?? 0;
+  const overtime = estimated > 0 && actual > estimated ? actual - estimated : 0;
   const hasMeta =
     Boolean(project) ||
     Boolean(task.due_date) ||
     Boolean(task.scheduled_start_time) ||
     task.priority !== 'medium' ||
     Boolean(task.estimated_duration) ||
-    (task.actual_duration ?? 0) > 0 ||
+    actual > 0 ||
+    tags.length > 0 ||
+    task.work_status === 'paused' ||
+    task.work_status === 'cancelled' ||
     (isDone && Boolean(task.completed_at));
 
   return (
@@ -178,12 +195,33 @@ export function TaskRow({
                 {task.estimated_duration}m
               </span>
             ) : null}
-            {(task.actual_duration ?? 0) > 0 ? (
+            {actual > 0 ? (
               <span className="inline-flex items-center gap-1 tabular-nums text-fg-muted">
                 <Timer className="h-3 w-3 text-accent/80" />
-                {formatMinutes(task.actual_duration)}
+                {formatMinutes(actual)}
+                {overtime > 0 ? (
+                  <span className="text-orange">(+{formatMinutes(overtime)})</span>
+                ) : null}
               </span>
             ) : null}
+            {!isDone && task.work_status === 'paused' ? (
+              <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-orange">
+                Paused
+              </span>
+            ) : null}
+            {!isDone && task.work_status === 'cancelled' ? (
+              <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-fg-subtle">
+                Cancelled
+              </span>
+            ) : null}
+            {tags.slice(0, 3).map((tag) => (
+              <span
+                key={tag}
+                className="rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] text-fg-muted"
+              >
+                #{tag}
+              </span>
+            ))}
             {isDone && task.completed_at ? (
               <span className="inline-flex items-center gap-1">
                 <CheckCircle2 className="h-3 w-3 text-success" />

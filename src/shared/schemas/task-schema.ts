@@ -10,6 +10,7 @@ import type {
   PomodoroType,
   TaskPriority,
   TaskStatus,
+  TaskWorkStatus,
 } from '../constants';
 
 /**
@@ -113,6 +114,13 @@ export const tasks = sqliteTable(
     previous_status: text('previous_status').$type<TaskStatus>(),
     sort_order: integer('sort_order').notNull().default(0),
     recurrence: text('recurrence'), // daily, weekly, monthly, none
+    work_status: text('work_status')
+      .$type<TaskWorkStatus>()
+      .notNull()
+      .default('not_started'),
+    tags: text('tags'), // JSON array of tag strings
+    template_id: text('template_id'), // provenance id if created from a saved list
+    last_worked_at: text('last_worked_at'), // ISO timestamp of latest focus session
   },
   (t) => [
     index('tasks_status_sort_idx').on(t.status, t.sort_order),
@@ -164,7 +172,7 @@ export const focusSessions = sqliteTable(
     elapsed_time: integer('elapsed_time').notNull().default(0), // milliseconds
     paused_duration: integer('paused_duration').notNull().default(0), // milliseconds
     status: text('status')
-      .$type<'active' | 'paused' | 'completed' | 'skipped'>()
+      .$type<'active' | 'paused' | 'completed' | 'skipped' | 'interrupted'>()
       .notNull()
       .default('active'),
     notes: text('notes'),
@@ -202,7 +210,7 @@ export const pomodoroSessions = sqliteTable(
       .notNull()
       .default(false),
     status: text('status')
-      .$type<'active' | 'paused' | 'completed' | 'skipped'>()
+      .$type<'active' | 'paused' | 'completed' | 'skipped' | 'interrupted'>()
       .notNull()
       .default('active'),
     notes: text('notes'),
@@ -262,6 +270,41 @@ export const userSettings = sqliteTable(
   (t) => [primaryKey({ columns: [t.user_id, t.key] })],
 );
 
+// Saved task list templates
+export const taskTemplates = sqliteTable('task_templates', {
+  id: text('id').primaryKey().$defaultFn(newId),
+  name: text('name').notNull(),
+  description: text('description'),
+  color: text('color').notNull().default('#B8F36B'),
+  sort_order: integer('sort_order').notNull().default(0),
+  last_applied_date: text('last_applied_date'), // YYYY-MM-DD
+  created_at: text('created_at').notNull().$defaultFn(nowIso),
+  updated_at: text('updated_at').notNull().$defaultFn(nowIso).$onUpdateFn(nowIso),
+});
+
+// Template tasks belonging to a saved list template
+export const templateTasks = sqliteTable(
+  'template_tasks',
+  {
+    id: text('id').primaryKey().$defaultFn(newId),
+    template_id: text('template_id')
+      .notNull()
+      .references(() => taskTemplates.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description'),
+    estimated_duration: integer('estimated_duration'),
+    priority: text('priority')
+      .$type<TaskPriority>()
+      .notNull()
+      .default('medium'),
+    tags: text('tags'), // JSON array of tag strings
+    subtasks_json: text('subtasks_json'), // JSON array of subtask titles
+    sort_order: integer('sort_order').notNull().default(0),
+    created_at: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (t) => [index('template_tasks_template_idx').on(t.template_id, t.sort_order)],
+);
+
 /** Every table, in dependency order, used by the runtime bootstrap. */
 export const ALL_TABLES = [
   users,
@@ -276,6 +319,8 @@ export const ALL_TABLES = [
   taskNotes,
   reminders,
   userSettings,
+  taskTemplates,
+  templateTasks,
 ] as const;
 
 // Types for inference
@@ -294,3 +339,7 @@ export type PomodoroSession = InferSelectModel<typeof pomodoroSessions>;
 export type TaskNote = InferSelectModel<typeof taskNotes>;
 export type Reminder = InferSelectModel<typeof reminders>;
 export type UserSetting = InferSelectModel<typeof userSettings>;
+export type TaskTemplate = InferSelectModel<typeof taskTemplates>;
+export type NewTaskTemplate = InferInsertModel<typeof taskTemplates>;
+export type TemplateTask = InferSelectModel<typeof templateTasks>;
+export type NewTemplateTask = InferInsertModel<typeof templateTasks>;

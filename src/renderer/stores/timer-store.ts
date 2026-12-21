@@ -73,6 +73,7 @@ interface TimerStore {
   focusResume: () => Promise<boolean>;
   focusComplete: () => Promise<boolean>;
   focusSkip: () => Promise<boolean>;
+  focusInterrupt: () => Promise<boolean>;
 
   pomodoroStart: (
     sessionType: PomodoroType,
@@ -205,6 +206,17 @@ export const useTimerStore = create<TimerStore>()((set) => ({
   focusSkip: async () => {
     try {
       const focus = await getApi().focus.skip();
+      set({ focus, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  focusInterrupt: async () => {
+    try {
+      const focus = await getApi().focus.interrupt();
       set({ focus, error: null });
       return true;
     } catch (error) {

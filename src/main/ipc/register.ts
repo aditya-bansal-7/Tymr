@@ -8,11 +8,13 @@ import {
 import * as schemas from '../../shared/validation';
 import { broadcast } from '../broadcast';
 import { errorCode, errorMessage } from '../errors';
+import type { FocusRepository } from '../database/focus';
 import type { NoteRepository } from '../database/notes';
 import type { ProjectRepository } from '../database/projects';
 import type { SettingsRepository } from '../database/settings';
 import type { SubtaskRepository } from '../database/subtasks';
 import type { TaskRepository } from '../database/tasks';
+import type { TemplateRepository } from '../database/templates';
 import {
   getFocusWindowState,
   hideFocusWindow,
@@ -37,6 +39,8 @@ export interface IpcContext {
   subtasks: SubtaskRepository;
   notes: NoteRepository;
   projects: ProjectRepository;
+  templates: TemplateRepository;
+  focusRepo: FocusRepository;
   focus: FocusEngine;
   pomodoro: PomodoroEngine;
   settings: SettingsRepository;
@@ -227,9 +231,85 @@ export function registerIpcHandlers(ctx: IpcContext): void {
     ctx.focus.complete(),
   );
   handle(IPC.focusSkip, schemas.emptyPayloadSchema, () => ctx.focus.skip());
+  handle(IPC.focusInterrupt, schemas.emptyPayloadSchema, () =>
+    ctx.focus.interrupt(),
+  );
+  handle(IPC.focusListSessions, schemas.listFocusSessionsSchema, (input) =>
+    ctx.focusRepo.list(input.taskId),
+  );
   handle(IPC.focusGetState, schemas.emptyPayloadSchema, () =>
     ctx.focus.getState(),
   );
+
+  // -------------------------------------------------------------------------
+  // Saved list templates
+  // -------------------------------------------------------------------------
+  handle(IPC.templateList, schemas.emptyPayloadSchema, () =>
+    ctx.templates.list(),
+  );
+
+  handle(IPC.templateCreate, schemas.createTemplateSchema, (input) => {
+    const created = ctx.templates.create(input);
+    notifyDataChanged({ entity: 'templates' });
+    return created;
+  });
+
+  handle(IPC.templateUpdate, schemas.updateTemplateSchema, (input) => {
+    const updated = ctx.templates.update(input.id, input.updates);
+    notifyDataChanged({ entity: 'templates' });
+    return updated;
+  });
+
+  handle(IPC.templateDelete, schemas.taskIdSchema, (input) => {
+    ctx.templates.remove(input.id);
+    notifyDataChanged({ entity: 'templates' });
+    return null;
+  });
+
+  handle(IPC.templateDuplicate, schemas.taskIdSchema, (input) => {
+    const copy = ctx.templates.duplicate(input.id);
+    notifyDataChanged({ entity: 'templates' });
+    return copy;
+  });
+
+  handle(IPC.templateReorder, schemas.reorderTemplatesSchema, (input) => {
+    ctx.templates.reorder(input.orderedIds);
+    notifyDataChanged({ entity: 'templates' });
+    return null;
+  });
+
+  handle(IPC.templateTaskCreate, schemas.createTemplateTaskSchema, (input) => {
+    const created = ctx.templates.createTask(input);
+    notifyDataChanged({ entity: 'templates' });
+    return created;
+  });
+
+  handle(IPC.templateTaskUpdate, schemas.updateTemplateTaskSchema, (input) => {
+    const updated = ctx.templates.updateTask(input.id, input.updates);
+    notifyDataChanged({ entity: 'templates' });
+    return updated;
+  });
+
+  handle(IPC.templateTaskDelete, schemas.taskIdSchema, (input) => {
+    ctx.templates.removeTask(input.id);
+    notifyDataChanged({ entity: 'templates' });
+    return null;
+  });
+
+  handle(IPC.templateTaskReorder, schemas.reorderTemplateTasksSchema, (input) => {
+    const items = ctx.templates.reorderTasks(input.templateId, input.orderedIds);
+    notifyDataChanged({ entity: 'templates' });
+    return items;
+  });
+
+  handle(IPC.templateApply, schemas.applyTemplateSchema, (input) => {
+    const result = ctx.templates.apply(input);
+    if (result.created.length > 0) {
+      notifyDataChanged({ entity: 'tasks' });
+      notifyDataChanged({ entity: 'templates' });
+    }
+    return result;
+  });
 
   // -------------------------------------------------------------------------
   // Focus window

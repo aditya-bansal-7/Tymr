@@ -11,6 +11,7 @@ import { createProjectRepository } from './database/projects';
 import { createSettingsRepository } from './database/settings';
 import { createSubtaskRepository } from './database/subtasks';
 import { createTaskRepository } from './database/tasks';
+import { createTemplateRepository } from './database/templates';
 import {
   configureFocusWindow,
   setAllowFocusWindowClose,
@@ -91,6 +92,7 @@ function startApplication(): void {
   const notes = createNoteRepository(db);
   const focusRepo = createFocusRepository(db);
   const pomodoroRepo = createPomodoroRepository(db);
+  const templates = createTemplateRepository(db);
   const settings = createSettingsRepository(db);
 
   initTheme(settings);
@@ -123,6 +125,8 @@ function startApplication(): void {
     subtasks,
     notes,
     projects,
+    templates,
+    focusRepo,
     focus: focusEngine,
     pomodoro: pomodoroEngine,
     settings,

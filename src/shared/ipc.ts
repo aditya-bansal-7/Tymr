@@ -1,4 +1,9 @@
-import type { PomodoroType, TaskPriority, TaskStatus } from './constants';
+import type {
+  PomodoroType,
+  TaskPriority,
+  TaskStatus,
+  TaskWorkStatus,
+} from './constants';
 
 /**
  * Single source of truth for IPC channel names and payload/response types.
@@ -28,6 +33,8 @@ export const IPC = {
   focusResume: 'focus:resume',
   focusComplete: 'focus:complete',
   focusSkip: 'focus:skip',
+  focusInterrupt: 'focus:interrupt',
+  focusListSessions: 'focus:list-sessions',
   focusGetState: 'focus:get-state',
   focusState: 'focus:state', // main -> renderer event
   focusCompleted: 'focus:completed', // main -> renderer event
@@ -70,6 +77,19 @@ export const IPC = {
   noteUpdate: 'note:update',
   noteDelete: 'note:delete',
 
+  // Saved list templates
+  templateList: 'template:list',
+  templateCreate: 'template:create',
+  templateUpdate: 'template:update',
+  templateDelete: 'template:delete',
+  templateDuplicate: 'template:duplicate',
+  templateReorder: 'template:reorder',
+  templateTaskCreate: 'template-task:create',
+  templateTaskUpdate: 'template-task:update',
+  templateTaskDelete: 'template-task:delete',
+  templateTaskReorder: 'template-task:reorder',
+  templateApply: 'template:apply',
+
   // Cross-window data invalidation
   dataChanged: 'data:changed', // main -> renderer event
 
@@ -100,6 +120,7 @@ export interface CreateTaskInput {
   title: string;
   description?: string | null;
   status?: TaskStatus;
+  workStatus?: TaskWorkStatus;
   priority?: TaskPriority;
   listId?: string | null;
   projectId?: string | null;
@@ -108,12 +129,15 @@ export interface CreateTaskInput {
   scheduledStartTime?: string | null;
   dueDate?: string | null;
   recurrence?: string | null;
+  tags?: string[] | null;
+  templateId?: string | null;
 }
 
 export interface UpdateTaskInput {
   title?: string;
   description?: string | null;
   status?: TaskStatus;
+  workStatus?: TaskWorkStatus;
   priority?: TaskPriority;
   listId?: string | null;
   projectId?: string | null;
@@ -122,6 +146,7 @@ export interface UpdateTaskInput {
   scheduledStartTime?: string | null;
   dueDate?: string | null;
   recurrence?: string | null;
+  tags?: string[] | null;
 }
 
 export interface ToggleTaskInput {
@@ -178,7 +203,13 @@ export interface StartFocusListInput {
   targetDurationMs?: number;
 }
 
-export type FocusSessionStatus = 'idle' | 'active' | 'paused' | 'completed' | 'skipped';
+export type FocusSessionStatus =
+  | 'idle'
+  | 'active'
+  | 'paused'
+  | 'completed'
+  | 'skipped'
+  | 'interrupted';
 
 export interface FocusTimerState {
   sessionId: string | null;
@@ -208,7 +239,7 @@ export interface FocusWindowState {
 }
 
 export interface DataChangedEvent {
-  entity: 'tasks' | 'projects' | 'subtasks' | 'notes';
+  entity: 'tasks' | 'projects' | 'subtasks' | 'notes' | 'templates' | 'focus_sessions';
   /** Set for task-scoped entities (subtasks / notes). */
   taskId?: string;
 }
@@ -247,9 +278,56 @@ export interface FocusCompletedEvent {
   sessionId: string;
   taskId: string;
   taskTitle: string | null;
-  status: 'completed' | 'skipped';
+  status: 'completed' | 'skipped' | 'interrupted';
   elapsedTime: number;
   targetDuration: number;
+}
+
+// ---------------------------------------------------------------------------
+// Saved list templates payloads
+// ---------------------------------------------------------------------------
+
+export interface CreateTemplateInput {
+  name: string;
+  description?: string | null;
+  color?: string;
+}
+
+export interface UpdateTemplateInput {
+  name?: string;
+  description?: string | null;
+  color?: string;
+}
+
+export interface CreateTemplateTaskInput {
+  templateId: string;
+  title: string;
+  description?: string | null;
+  estimatedDuration?: number | null;
+  priority?: TaskPriority;
+  tags?: string[] | null;
+  subtasks?: string[] | null;
+}
+
+export interface UpdateTemplateTaskInput {
+  title?: string;
+  description?: string | null;
+  estimatedDuration?: number | null;
+  priority?: TaskPriority;
+  tags?: string[] | null;
+  subtasks?: string[] | null;
+}
+
+export interface ApplyTemplateInput {
+  templateId: string;
+  /** Target status ('today', 'this_week', 'backlog', 'inbox'). Defaults to 'today'. */
+  targetStatus?: TaskStatus;
+  /** Target scheduled date (YYYY-MM-DD). */
+  scheduledDate?: string | null;
+  /** Optional subset of templateTask ids to apply; omits to apply all. */
+  templateTaskIds?: string[];
+  /** Allow applying even if already applied on this date. */
+  force?: boolean;
 }
 
 // ---------------------------------------------------------------------------
