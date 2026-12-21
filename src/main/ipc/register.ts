@@ -22,6 +22,7 @@ import {
   setFocusWindowExpanded,
   showFocusWindow,
 } from '../focus-window';
+import type { BreakEngine } from '../services/break-engine';
 import type { FocusEngine } from '../services/focus-engine';
 import type { PomodoroEngine } from '../services/pomodoro-engine';
 import { getThemeState, toggleTheme } from '../theme';
@@ -42,6 +43,7 @@ export interface IpcContext {
   templates: TemplateRepository;
   focusRepo: FocusRepository;
   focus: FocusEngine;
+  breaks: BreakEngine;
   pomodoro: PomodoroEngine;
   settings: SettingsRepository;
   databasePath: string;
@@ -145,6 +147,10 @@ export function registerIpcHandlers(ctx: IpcContext): void {
     return tasks;
   });
 
+  handle(IPC.taskEstimateChanges, schemas.subtaskListSchema, (input) =>
+    ctx.tasks.listEstimateChanges(input.taskId),
+  );
+
   // -------------------------------------------------------------------------
   // Subtasks & notes
   // -------------------------------------------------------------------------
@@ -212,21 +218,29 @@ export function registerIpcHandlers(ctx: IpcContext): void {
   // Focus timer
   // -------------------------------------------------------------------------
   handle(IPC.focusStart, schemas.startFocusSchema, (input) => {
+    if (ctx.breaks.isOpen()) ctx.breaks.end();
     const state = ctx.focus.start(input);
     ensureFocusWindowVisible();
     return state;
   });
 
   handle(IPC.focusStartList, schemas.startFocusListSchema, (input) => {
+    if (ctx.breaks.isOpen()) ctx.breaks.end();
     const state = ctx.focus.startList(input);
     ensureFocusWindowVisible();
     return state;
   });
 
-  handle(IPC.focusNext, schemas.emptyPayloadSchema, () => ctx.focus.next());
+  handle(IPC.focusNext, schemas.emptyPayloadSchema, () => {
+    if (ctx.breaks.isOpen()) ctx.breaks.end();
+    return ctx.focus.next();
+  });
 
   handle(IPC.focusPause, schemas.emptyPayloadSchema, () => ctx.focus.pause());
-  handle(IPC.focusResume, schemas.emptyPayloadSchema, () => ctx.focus.resume());
+  handle(IPC.focusResume, schemas.emptyPayloadSchema, () => {
+    if (ctx.breaks.isOpen()) ctx.breaks.end();
+    return ctx.focus.resume();
+  });
   handle(IPC.focusComplete, schemas.emptyPayloadSchema, () =>
     ctx.focus.complete(),
   );
@@ -234,11 +248,44 @@ export function registerIpcHandlers(ctx: IpcContext): void {
   handle(IPC.focusInterrupt, schemas.emptyPayloadSchema, () =>
     ctx.focus.interrupt(),
   );
+  handle(IPC.focusExtend, schemas.extendFocusSchema, (input) =>
+    ctx.focus.extend(input.addedMinutes),
+  );
+  handle(IPC.focusContinueOvertime, schemas.emptyPayloadSchema, () =>
+    ctx.focus.continueOvertime(),
+  );
   handle(IPC.focusListSessions, schemas.listFocusSessionsSchema, (input) =>
     ctx.focusRepo.list(input.taskId),
   );
   handle(IPC.focusGetState, schemas.emptyPayloadSchema, () =>
     ctx.focus.getState(),
+  );
+
+  // -------------------------------------------------------------------------
+  // Break timer
+  // -------------------------------------------------------------------------
+  handle(IPC.breakStart, schemas.startBreakSchema, (input) => {
+    const openFocus = ctx.focus.getState();
+    const previousTaskId =
+      input.taskId !== undefined ? input.taskId : openFocus.taskId;
+    if (ctx.focus.isOpen()) {
+      ctx.focus.complete();
+    }
+    return ctx.breaks.start({
+      durationMs: input.durationMs,
+      label: input.label,
+      taskId: previousTaskId,
+    });
+  });
+
+  handle(IPC.breakPause, schemas.emptyPayloadSchema, () => ctx.breaks.pause());
+  handle(IPC.breakResume, schemas.emptyPayloadSchema, () => ctx.breaks.resume());
+  handle(IPC.breakExtend, schemas.extendBreakSchema, (input) =>
+    ctx.breaks.extend(input.addedMinutes),
+  );
+  handle(IPC.breakEnd, schemas.emptyPayloadSchema, () => ctx.breaks.end());
+  handle(IPC.breakGetState, schemas.emptyPayloadSchema, () =>
+    ctx.breaks.getState(),
   );
 
   // -------------------------------------------------------------------------

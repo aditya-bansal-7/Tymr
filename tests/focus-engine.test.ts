@@ -77,7 +77,7 @@ describe('focus engine', () => {
     }
   });
 
-  it('completes at the target, updates task actual duration, and clears the active session', () => {
+  it('expires at the target without auto-completing, and completes when user confirms', () => {
     const ctx = createTestContext();
     try {
       const task = ctx.tasks.create({ title: 'Finish me' });
@@ -86,6 +86,15 @@ describe('focus engine', () => {
       ctx.advance(ONE_MINUTE);
       ctx.focus.tick();
 
+      // Timer reaches zero -> status is 'expired', task remains 'in_progress'
+      expect(ctx.focus.getState().status).toBe('expired');
+      expect(ctx.focus.getState().remainingTime).toBe(0);
+      expect(ctx.focus.getState().elapsedTime).toBe(ONE_MINUTE);
+      expect(ctx.tasks.get(task.id)?.work_status).toBe('in_progress');
+      expect(ctx.tasks.get(task.id)?.status).not.toBe('done');
+
+      // Explicit completion finalizes the session and records duration.
+      ctx.focus.complete();
       expect(ctx.focusEvents).toHaveLength(1);
       expect(ctx.focusEvents[0]?.status).toBe('completed');
       expect(ctx.focusEvents[0]?.taskId).toBe(task.id);
@@ -94,14 +103,6 @@ describe('focus engine', () => {
       expect(ctx.focus.getState().status).toBe('idle');
       expect(ctx.focus.isOpen()).toBe(false);
       expect(ctx.tasks.get(task.id)?.actual_duration).toBe(1);
-
-      const sessions = ctx.handle.sqlite
-        .prepare('SELECT status, elapsed_time, end_time FROM focus_sessions')
-        .all() as Array<{ status: string; elapsed_time: number; end_time: string }>;
-      expect(sessions).toHaveLength(1);
-      expect(sessions[0]?.status).toBe('completed');
-      expect(sessions[0]?.elapsed_time).toBe(ONE_MINUTE);
-      expect(sessions[0]?.end_time).toBe(String(ctx.clock()));
     } finally {
       ctx.close();
     }
@@ -129,20 +130,32 @@ describe('focus engine', () => {
     }
   });
 
-  it('prevents multiple open sessions by finalising the previous one', () => {
+  it('prevents multiple open sessions by finalising the previous one and preserving its time', () => {
     const ctx = createTestContext();
     try {
-      const first = ctx.tasks.create({ title: 'First' });
+      const first = ctx.tasks.create({ title: 'First', estimatedDuration: 30 });
       const second = ctx.tasks.create({ title: 'Second' });
 
-      ctx.focus.start({ taskId: first.id, targetDurationMs: ONE_MINUTE });
-      ctx.advance(5_000);
+      ctx.focus.start({ taskId: first.id, targetDurationMs: 30 * ONE_MINUTE });
+      ctx.advance(20 * ONE_MINUTE);
       const state = ctx.focus.start({ taskId: second.id, targetDurationMs: ONE_MINUTE });
 
       expect(ctx.focusRepo.getOpenAll()).toHaveLength(1);
       expect(state.taskId).toBe(second.id);
       expect(ctx.focusEvents[0]?.taskId).toBe(first.id);
-      expect(ctx.focusEvents[0]?.status).toBe('skipped');
+      expect(ctx.focusEvents[0]?.status).toBe('completed');
+      expect(ctx.focusEvents[0]?.elapsedTime).toBe(20 * ONE_MINUTE);
+      expect(ctx.tasks.get(first.id)?.actual_duration).toBe(20);
+      expect(ctx.tasks.get(first.id)?.work_status).toBe('paused');
+
+      // Resuming the first task via list/next uses the remaining 10 minutes.
+      const resumedList = ctx.focus.startList({
+        contextType: 'status',
+        contextId: 'inbox',
+      });
+      expect(resumedList.taskId).toBe(first.id);
+      expect(resumedList.targetDuration).toBe(10 * ONE_MINUTE);
+      expect(resumedList.remainingTime).toBe(10 * ONE_MINUTE);
     } finally {
       ctx.close();
     }
@@ -168,11 +181,12 @@ describe('focus engine', () => {
       expect(recovered.elapsedTime).toBe(20_000);
       expect(recovered.remainingTime).toBe(40_000);
 
-      // The target elapses while the app is closed.
+      // The target elapses while the app is closed -> recovers as 'expired'.
       ctx.advance(60_000);
       const after = restarted.recover();
-      expect(after.status).toBe('idle');
-      expect(ctx.tasks.get(task.id)?.actual_duration).toBe(1);
+      expect(after.status).toBe('expired');
+      expect(after.elapsedTime).toBe(ONE_MINUTE);
+      expect(ctx.tasks.get(task.id)?.work_status).toBe('in_progress');
     } finally {
       ctx.close();
     }
@@ -235,6 +249,108 @@ describe('focus engine', () => {
       expect(() =>
         ctx.focus.start({ taskId: 'missing', targetDurationMs: ONE_MINUTE }),
       ).toThrow(/not found/);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it('preserves elapsed time on pause -> switch and resume -> switch without counting paused time', () => {
+    const ctx = createTestContext();
+    try {
+      const a = ctx.tasks.create({ title: 'Task A', estimatedDuration: 30 });
+      const b = ctx.tasks.create({ title: 'Task B', estimatedDuration: 20 });
+      const c = ctx.tasks.create({ title: 'Task C', estimatedDuration: 15 });
+
+      // Pause -> switch
+      ctx.focus.start({ taskId: a.id, targetDurationMs: 30 * ONE_MINUTE });
+      ctx.advance(3 * ONE_MINUTE);
+      ctx.focus.pause();
+      ctx.advance(10 * ONE_MINUTE); // paused time must not count
+      ctx.focus.start({ taskId: b.id, targetDurationMs: 20 * ONE_MINUTE });
+
+      expect(ctx.tasks.get(a.id)?.actual_duration).toBe(3);
+      expect(ctx.tasks.get(a.id)?.work_status).toBe('paused');
+
+      // Resume -> switch
+      ctx.advance(2 * ONE_MINUTE);
+      ctx.focus.pause();
+      ctx.advance(5 * ONE_MINUTE);
+      ctx.focus.resume();
+      ctx.advance(2 * ONE_MINUTE);
+      ctx.focus.start({ taskId: c.id, targetDurationMs: 15 * ONE_MINUTE });
+
+      expect(ctx.tasks.get(b.id)?.actual_duration).toBe(4);
+      expect(ctx.tasks.get(b.id)?.work_status).toBe('paused');
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it('handles switching repeatedly between three tasks and stop -> switch without double-counting', () => {
+    const ctx = createTestContext();
+    try {
+      const a = ctx.tasks.create({ title: 'Task A', estimatedDuration: 30 });
+      const b = ctx.tasks.create({ title: 'Task B', estimatedDuration: 25 });
+      const c = ctx.tasks.create({ title: 'Task C', estimatedDuration: 25 });
+
+      // A (2m) -> B (3m) -> C (1m) -> A (4m) -> stop -> B
+      ctx.focus.start({ taskId: a.id, targetDurationMs: 30 * ONE_MINUTE });
+      ctx.advance(2 * ONE_MINUTE);
+      ctx.focus.start({ taskId: b.id, targetDurationMs: 25 * ONE_MINUTE });
+      ctx.advance(3 * ONE_MINUTE);
+      ctx.focus.start({ taskId: c.id, targetDurationMs: 25 * ONE_MINUTE });
+      ctx.advance(1 * ONE_MINUTE);
+      const backToA = ctx.focus.start({ taskId: a.id, targetDurationMs: 28 * ONE_MINUTE });
+      expect(backToA.taskActualDuration).toBe(2);
+
+      ctx.advance(4 * ONE_MINUTE);
+      ctx.focus.complete();
+
+      expect(ctx.tasks.get(a.id)?.actual_duration).toBe(6);
+      expect(ctx.tasks.get(b.id)?.actual_duration).toBe(3);
+      expect(ctx.tasks.get(c.id)?.actual_duration).toBe(1);
+      expect(ctx.focusRepo.list(a.id)).toHaveLength(2);
+      expect(ctx.focusRepo.list(b.id)).toHaveLength(1);
+      expect(ctx.focusRepo.list(c.id)).toHaveLength(1);
+
+      // Stop -> switch to B
+      const bAgain = ctx.focus.start({ taskId: b.id, targetDurationMs: 22 * ONE_MINUTE });
+      expect(bAgain.taskId).toBe(b.id);
+      expect(bAgain.status).toBe('active');
+      expect(ctx.focusRepo.getOpenAll()).toHaveLength(1);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it('does not start the next task if finalizing the previous session fails', () => {
+    const ctx = createTestContext();
+    try {
+      const a = ctx.tasks.create({ title: 'Task A' });
+      const b = ctx.tasks.create({ title: 'Task B' });
+      const failingEngine = createFocusEngine({
+        repo: {
+          ...ctx.focusRepo,
+          update() {
+            throw new Error('disk full');
+          },
+        },
+        tasks: ctx.tasks,
+        projects: ctx.projects,
+        now: ctx.clock,
+      });
+
+      failingEngine.start({ taskId: a.id, targetDurationMs: 10 * ONE_MINUTE });
+      ctx.advance(ONE_MINUTE);
+
+      expect(() =>
+        failingEngine.start({ taskId: b.id, targetDurationMs: 10 * ONE_MINUTE }),
+      ).toThrow(/disk full/);
+
+      // Task A's open session is still the only open session; Task B was not started.
+      const open = ctx.focusRepo.getOpenAll();
+      expect(open).toHaveLength(1);
+      expect(open[0]?.task_id).toBe(a.id);
     } finally {
       ctx.close();
     }

@@ -63,6 +63,8 @@ const api: TymrApi = {
     remove: (id) => invoke(IPC.taskDelete, { id }),
     reorder: (status, orderedIds) =>
       invoke(IPC.taskReorder, { status, orderedIds }),
+    listEstimateChanges: (taskId) =>
+      invoke(IPC.taskEstimateChanges, { taskId }),
   },
 
   subtasks: {
@@ -93,10 +95,24 @@ const api: TymrApi = {
     complete: () => invoke(IPC.focusComplete),
     skip: () => invoke(IPC.focusSkip),
     interrupt: () => invoke(IPC.focusInterrupt),
+    extend: (input) => invoke(IPC.focusExtend, input),
+    continueOvertime: () => invoke(IPC.focusContinueOvertime),
     listSessions: (taskId) => invoke(IPC.focusListSessions, { taskId }),
     getState: () => invoke(IPC.focusGetState),
     onState: (callback) => subscribe(IPC.focusState, callback),
     onCompleted: (callback) => subscribe(IPC.focusCompleted, callback),
+    onExpired: (callback) => subscribe(IPC.focusExpired, callback),
+  },
+
+  breaks: {
+    start: (input) => invoke(IPC.breakStart, input),
+    pause: () => invoke(IPC.breakPause),
+    resume: () => invoke(IPC.breakResume),
+    extend: (input) => invoke(IPC.breakExtend, input),
+    end: () => invoke(IPC.breakEnd),
+    getState: () => invoke(IPC.breakGetState),
+    onState: (callback) => subscribe(IPC.breakState, callback),
+    onCompleted: (callback) => subscribe(IPC.breakCompleted, callback),
   },
 
   templates: {

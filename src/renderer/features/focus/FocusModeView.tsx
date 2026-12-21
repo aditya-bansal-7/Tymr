@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlarmClock,
   ArrowLeft,
   CheckCircle2,
   Clock,
@@ -7,6 +8,7 @@ import {
   Maximize2,
   Pause,
   Play,
+  Plus,
   SkipForward,
   Sparkles,
   Square,
@@ -14,12 +16,18 @@ import {
 import type { FocusContextRef, FocusTimerState } from '../../../shared/ipc';
 import type { Project, Task } from '../../../shared/schemas/task-schema';
 import { cn } from '../../lib/cn';
+import { focusTargetForTask } from '../../lib/focus';
 import { formatClock, formatDurationMs } from '../../lib/format';
 import { PRIORITY_META } from '../../lib/task-meta';
 import { sortTasks } from '../../stores/task-store';
 import { useTimerStore } from '../../stores/timer-store';
 import { Button } from '../../components/ui/button';
 import { ProgressBar } from '../../components/ui/progress';
+import {
+  BreakEndedCard,
+  BreakPanelCard,
+  ExpiryPromptCard,
+} from './ExpiryAndBreakPanels';
 
 export interface FocusModeViewProps {
   tasks: Task[];
@@ -53,11 +61,22 @@ export function FocusModeView({
   onSkipNext,
   onStopSession,
 }: FocusModeViewProps) {
-  const pomodoro = useTimerStore((state) => state.pomodoro);
-  const pomodoroStart = useTimerStore((state) => state.pomodoroStart);
-  const pomodoroPause = useTimerStore((state) => state.pomodoroPause);
-  const pomodoroResume = useTimerStore((state) => state.pomodoroResume);
-  const pomodoroComplete = useTimerStore((state) => state.pomodoroComplete);
+  const breakState = useTimerStore((state) => state.breakState);
+  const breakCompletedEvent = useTimerStore((state) => state.breakCompletedEvent);
+  const clearBreakCompletedEvent = useTimerStore(
+    (state) => state.clearBreakCompletedEvent,
+  );
+  const focusExtend = useTimerStore((state) => state.focusExtend);
+  const focusContinueOvertime = useTimerStore(
+    (state) => state.focusContinueOvertime,
+  );
+  const focusStart = useTimerStore((state) => state.focusStart);
+  const breakStart = useTimerStore((state) => state.breakStart);
+  const breakPause = useTimerStore((state) => state.breakPause);
+  const breakResume = useTimerStore((state) => state.breakResume);
+  const breakExtend = useTimerStore((state) => state.breakExtend);
+  const breakEnd = useTimerStore((state) => state.breakEnd);
+  const [quickPanel, setQuickPanel] = useState<'none' | 'extend' | 'break'>('none');
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -69,11 +88,14 @@ export function FocusModeView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onExit]);
 
-  const isLive = focus.status === 'active' || focus.status === 'paused';
+  const isLive =
+    focus.status === 'active' ||
+    focus.status === 'paused' ||
+    focus.status === 'expired';
   const isActive = focus.status === 'active';
-  const isBreakLive =
-    (pomodoro.status === 'active' || pomodoro.status === 'paused') &&
-    pomodoro.sessionType !== 'work';
+  const isExpired = focus.status === 'expired';
+  const isOvertime = focus.mode === 'overtime';
+  const isBreakLive = breakState.status !== 'idle';
 
   const currentTask = useMemo(
     () => (focus.taskId ? tasks.find((t) => t.id === focus.taskId) ?? null : null),
@@ -105,17 +127,25 @@ export function FocusModeView({
     );
   }, [tasks]);
 
-  const progress =
-    focus.targetDuration > 0
+  const progress = isOvertime || isExpired
+    ? 1
+    : focus.targetDuration > 0
       ? Math.min(1, focus.elapsedTime / focus.targetDuration)
       : 0;
   const targetMinutes = Math.max(1, Math.round(focus.targetDuration / 60_000));
 
-  const handleStartBreak = async () => {
-    if (isActive) {
-      onPauseResume();
-    }
-    await pomodoroStart('short_break', null);
+  const handleStartBreak = async (minutes = 5, label = `${minutes}m Break`) => {
+    await breakStart(minutes * 60_000, label, focus.taskId);
+  };
+
+  const handleResumePreviousTask = async () => {
+    const prevId =
+      breakState.previousTaskId ?? breakCompletedEvent?.previousTaskId ?? null;
+    if (!prevId) return;
+    const prevTask = tasks.find((t) => t.id === prevId);
+    if (!prevTask) return;
+    const ok = await focusStart(prevTask.id, focusTargetForTask(prevTask), null);
+    if (ok) clearBreakCompletedEvent();
   };
 
   return (
@@ -134,14 +164,36 @@ export function FocusModeView({
           </Button>
           {isLive ? (
             <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface/80 px-3 py-1 text-[11.5px] font-medium">
+              {isExpired ? (
+                <AlarmClock className="h-3 w-3 text-orange" />
+              ) : (
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full',
+                    isOvertime
+                      ? 'animate-pulse bg-orange'
+                      : isActive
+                        ? 'animate-pulse bg-accent'
+                        : 'bg-orange',
+                  )}
+                />
+              )}
               <span
-                className={cn(
-                  'h-1.5 w-1.5 rounded-full',
-                  isActive ? 'animate-pulse bg-accent' : 'bg-orange',
-                )}
-              />
-              <span className={isActive ? 'text-accent' : 'text-orange'}>
-                {isActive ? 'Focusing' : 'Paused'}
+                className={
+                  isExpired || isOvertime
+                    ? 'text-orange'
+                    : isActive
+                      ? 'text-accent'
+                      : 'text-orange'
+                }
+              >
+                {isExpired
+                  ? "Time's up"
+                  : isOvertime
+                    ? 'Overtime'
+                    : isActive
+                      ? 'Focusing'
+                      : 'Paused'}
               </span>
               {focus.context ? (
                 <span className="text-fg-subtle">
@@ -159,8 +211,8 @@ export function FocusModeView({
               variant="secondary"
               size="sm"
               className="h-8 text-[12px]"
-              onClick={() => void handleStartBreak()}
-              title="Take a 5-minute short break"
+              onClick={() => void handleStartBreak(5, '5m Break')}
+              title="Take a 5-minute break"
             >
               <Coffee className="h-3.5 w-3.5 text-lilac" />
               Take break
@@ -183,41 +235,28 @@ export function FocusModeView({
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-6">
         <div className="w-full max-w-2xl space-y-8">
           {isBreakLive ? (
-            <div className="rounded-2xl border border-lilac/25 bg-surface/90 p-8 text-center shadow-lg">
-              <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-lilac/15 text-lilac">
-                <Coffee className="h-5 w-5" />
-              </div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-lilac">
-                {pomodoro.sessionType === 'long_break' ? 'Long Break' : 'Short Break'}
-              </p>
-              <div className="mt-3 font-mono text-[68px] font-semibold leading-none tracking-tight tabular-nums text-fg">
-                {formatClock(pomodoro.remainingTime)}
-              </div>
-              <p className="mt-3 text-[13px] text-fg-muted">
-                Step away, stretch, or hydrate. Your focus queue is waiting.
-              </p>
-              <div className="mt-6 flex items-center justify-center gap-2.5">
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() =>
-                    void (pomodoro.status === 'active'
-                      ? pomodoroPause()
-                      : pomodoroResume())
-                  }
-                >
-                  {pomodoro.status === 'active' ? <Pause /> : <Play />}
-                  {pomodoro.status === 'active' ? 'Pause break' : 'Resume break'}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => void pomodoroComplete()}
-                >
-                  End break
-                </Button>
-              </div>
-            </div>
+            <BreakPanelCard
+              breakState={breakState}
+              onPauseResume={() =>
+                void (breakState.status === 'active'
+                  ? breakPause()
+                  : breakResume())
+              }
+              onEndBreak={() => void breakEnd()}
+              onExtendBreak={(mins) => void breakExtend(mins)}
+              onResumePreviousTask={() => void handleResumePreviousTask()}
+            />
+          ) : isExpired ? (
+            <ExpiryPromptCard
+              taskTitle={focus.taskTitle ?? currentTask?.title ?? null}
+              elapsedTime={focus.elapsedTime}
+              onCompleteTask={() => {
+                if (focus.taskId) onCompleteTask(focus.taskId);
+              }}
+              onExtendTime={(mins) => void focusExtend(mins)}
+              onStartBreak={(mins, label) => void handleStartBreak(mins, label)}
+              onContinueWithoutEstimate={() => void focusContinueOvertime()}
+            />
           ) : isLive ? (
             <div className="rounded-2xl border border-border-strong bg-surface/85 p-8 shadow-lg backdrop-blur-sm sm:p-10">
               {/* Task metadata */}
@@ -267,15 +306,24 @@ export function FocusModeView({
 
               {/* Large tabular timer */}
               <div className="mt-8 flex flex-wrap items-baseline justify-between gap-4">
-                <div className="font-mono text-[64px] font-semibold leading-none tracking-tight tabular-nums text-fg sm:text-[76px]">
-                  {formatClock(focus.remainingTime)}
+                <div
+                  className={cn(
+                    'font-mono text-[64px] font-semibold leading-none tracking-tight tabular-nums sm:text-[76px]',
+                    isOvertime ? 'text-orange' : 'text-fg',
+                  )}
+                >
+                  {isOvertime
+                    ? `+${formatClock(focus.overtimeDuration)}`
+                    : formatClock(focus.remainingTime)}
                 </div>
                 <div className="text-right text-[12.5px] tabular-nums text-fg-muted">
                   <div className="font-medium text-fg">
                     {formatDurationMs(focus.elapsedTime)} elapsed
                   </div>
-                  <div className="text-fg-subtle">
-                    {Math.round(progress * 100)}% complete
+                  <div className={isOvertime ? 'font-medium text-orange' : 'text-fg-subtle'}>
+                    {isOvertime
+                      ? 'Overtime (no estimate)'
+                      : `${Math.round(progress * 100)}% complete`}
                   </div>
                 </div>
               </div>
@@ -283,7 +331,9 @@ export function FocusModeView({
               <ProgressBar
                 value={progress}
                 className="mt-5 h-2 bg-surface-subtle"
-                indicatorClassName={isActive ? 'bg-accent' : 'bg-orange'}
+                indicatorClassName={
+                  isOvertime ? 'bg-orange' : isActive ? 'bg-accent' : 'bg-orange'
+                }
                 label="Focus session progress"
               />
 
@@ -297,6 +347,18 @@ export function FocusModeView({
                 >
                   {isActive ? <Pause /> : <Play className="fill-current" />}
                   {isActive ? 'Pause' : 'Resume'}
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="h-11 text-[13.5px]"
+                  onClick={() =>
+                    setQuickPanel((p) => (p === 'extend' ? 'none' : 'extend'))
+                  }
+                >
+                  <Plus className="h-4 w-4" />
+                  Add time
                 </Button>
 
                 {focus.taskId ? (
@@ -334,9 +396,39 @@ export function FocusModeView({
                   Stop
                 </Button>
               </div>
+
+              {quickPanel === 'extend' ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface-subtle/60 p-3">
+                  <span className="text-xs font-medium text-fg-muted">
+                    Extend estimate:
+                  </span>
+                  {[5, 10, 15, 20, 30].map((m) => (
+                    <Button
+                      key={m}
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => {
+                        setQuickPanel('none');
+                        void focusExtend(m);
+                      }}
+                    >
+                      +{m}m
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : (
-            <div className="rounded-2xl border border-border bg-surface/85 p-8 text-center shadow-lg">
+            <div className="space-y-4">
+              {breakCompletedEvent ? (
+                <BreakEndedCard
+                  event={breakCompletedEvent}
+                  onResumePreviousTask={() => void handleResumePreviousTask()}
+                  onDismiss={clearBreakCompletedEvent}
+                />
+              ) : null}
+              <div className="rounded-2xl border border-border bg-surface/85 p-8 text-center shadow-lg">
               <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
                 <Sparkles className="h-5 w-5" />
               </div>
@@ -355,6 +447,7 @@ export function FocusModeView({
                   </Button>
                 </div>
               ) : null}
+              </div>
             </div>
           )}
 

@@ -20,6 +20,7 @@ export const IPC = {
   taskDelete: 'task:delete',
   taskToggle: 'task:toggle',
   taskReorder: 'task:reorder',
+  taskEstimateChanges: 'task:estimate-changes',
 
   // Projects
   projectList: 'project:list',
@@ -34,10 +35,23 @@ export const IPC = {
   focusComplete: 'focus:complete',
   focusSkip: 'focus:skip',
   focusInterrupt: 'focus:interrupt',
+  focusExtend: 'focus:extend',
+  focusContinueOvertime: 'focus:continue-overtime',
   focusListSessions: 'focus:list-sessions',
   focusGetState: 'focus:get-state',
   focusState: 'focus:state', // main -> renderer event
   focusCompleted: 'focus:completed', // main -> renderer event
+  focusExpired: 'focus:expired', // main -> renderer event
+
+  // Break timer
+  breakStart: 'break:start',
+  breakPause: 'break:pause',
+  breakResume: 'break:resume',
+  breakExtend: 'break:extend',
+  breakEnd: 'break:end',
+  breakGetState: 'break:get-state',
+  breakState: 'break:state', // main -> renderer event
+  breakCompleted: 'break:completed', // main -> renderer event
 
   // Compact / expanded focus window
   focusWindowShow: 'focus-window:show',
@@ -203,10 +217,13 @@ export interface StartFocusListInput {
   targetDurationMs?: number;
 }
 
+export type FocusTimerMode = 'timed' | 'overtime';
+
 export type FocusSessionStatus =
   | 'idle'
   | 'active'
   | 'paused'
+  | 'expired'
   | 'completed'
   | 'skipped'
   | 'interrupted';
@@ -216,11 +233,14 @@ export interface FocusTimerState {
   taskId: string | null;
   taskTitle: string | null;
   status: FocusSessionStatus;
+  mode: FocusTimerMode;
   targetDuration: number;
   elapsedTime: number;
   remainingTime: number;
+  overtimeDuration: number;
   startedAt: number | null;
   pausedAt: number | null;
+  expiredAt: number | null;
   pausedDuration: number;
   /** Total focus time recorded on the task, in minutes. */
   taskActualDuration: number | null;
@@ -228,6 +248,53 @@ export interface FocusTimerState {
   context: FocusContextInfo | null;
   /** Next open task in the context list, if any. */
   nextTask: FocusTaskRef | null;
+}
+
+export interface ExtendFocusInput {
+  addedMinutes: number;
+}
+
+export interface FocusExpiredEvent {
+  sessionId: string;
+  taskId: string;
+  taskTitle: string | null;
+  elapsedTime: number;
+  targetDuration: number;
+}
+
+export interface StartBreakInput {
+  durationMs: number;
+  label?: string;
+  taskId?: string | null;
+}
+
+export interface ExtendBreakInput {
+  addedMinutes: number;
+}
+
+export type BreakStatus = 'idle' | 'active' | 'paused';
+
+export interface BreakState {
+  sessionId: string | null;
+  previousTaskId: string | null;
+  previousTaskTitle: string | null;
+  label: string;
+  status: BreakStatus;
+  targetDuration: number;
+  elapsedTime: number;
+  remainingTime: number;
+  startedAt: number | null;
+  pausedAt: number | null;
+}
+
+export interface BreakCompletedEvent {
+  sessionId: string;
+  previousTaskId: string | null;
+  previousTaskTitle: string | null;
+  label: string;
+  status: 'completed' | 'ended_early';
+  elapsedTime: number;
+  targetDuration: number;
 }
 
 export interface FocusWindowState {

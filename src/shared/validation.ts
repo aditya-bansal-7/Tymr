@@ -196,6 +196,32 @@ export const listFocusSessionsSchema = z
   .optional()
   .transform((v) => v ?? {});
 
+export const extendFocusSchema = z.object({
+  addedMinutes: z
+    .number()
+    .int()
+    .min(1, 'Extension must be at least 1 minute')
+    .max(480, 'Extension cannot exceed 8 hours'),
+});
+
+export const startBreakSchema = z.object({
+  durationMs: z
+    .number()
+    .int()
+    .min(60_000, 'Break must be at least 1 minute')
+    .max(4 * 60 * 60_000, 'Break cannot exceed 4 hours'),
+  label: z.string().trim().min(1).max(60).optional(),
+  taskId: idSchema.nullable().optional(),
+});
+
+export const extendBreakSchema = z.object({
+  addedMinutes: z
+    .number()
+    .int()
+    .min(1, 'Extension must be at least 1 minute')
+    .max(240, 'Extension cannot exceed 4 hours'),
+});
+
 export const createTemplateSchema = z.object({
   name: z.string().trim().min(1, 'Template name is required').max(200),
   description: z.string().max(2000).nullable().optional(),

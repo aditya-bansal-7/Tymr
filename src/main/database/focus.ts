@@ -9,8 +9,11 @@ export type FocusSessionStatus = FocusSession['status'];
 
 export interface FocusSessionPatch {
   status?: FocusSessionStatus;
+  mode?: FocusSession['mode'];
   end_time?: string | null;
   paused_at?: string | null;
+  expired_at?: string | null;
+  target_duration?: number;
   elapsed_time?: number;
   paused_duration?: number;
   updated_at?: string;
@@ -40,7 +43,7 @@ export function createFocusRepository(db: AppDatabase): FocusRepository {
         db
           .select()
           .from(focusSessions)
-          .where(inArray(focusSessions.status, ['active', 'paused']))
+          .where(inArray(focusSessions.status, ['active', 'paused', 'expired']))
           .orderBy(desc(focusSessions.created_at))
           .limit(1)
           .get() ?? null
@@ -51,7 +54,7 @@ export function createFocusRepository(db: AppDatabase): FocusRepository {
       return db
         .select()
         .from(focusSessions)
-        .where(inArray(focusSessions.status, ['active', 'paused']))
+        .where(inArray(focusSessions.status, ['active', 'paused', 'expired']))
         .orderBy(desc(focusSessions.created_at))
         .all();
     },
@@ -122,7 +125,7 @@ export function createFocusRepository(db: AppDatabase): FocusRepository {
 }
 
 export const isOpenFocusStatus = (status: FocusSessionStatus): boolean =>
-  status === 'active' || status === 'paused';
+  status === 'active' || status === 'paused' || status === 'expired';
 
 export const focusSessionId = (session: FocusSession): string => session.id;
 

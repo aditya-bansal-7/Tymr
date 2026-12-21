@@ -1,8 +1,11 @@
 import { create } from 'zustand';
 import type {
+  BreakCompletedEvent,
+  BreakState,
   FocusCompletedEvent,
   FocusContextRef,
   FocusContextType,
+  FocusExpiredEvent,
   FocusTimerState,
   PomodoroCompletedEvent,
   PomodoroState,
@@ -20,15 +23,31 @@ export const IDLE_FOCUS_STATE: FocusTimerState = {
   taskId: null,
   taskTitle: null,
   status: 'idle',
+  mode: 'timed',
+  targetDuration: 0,
+  elapsedTime: 0,
+  remainingTime: 0,
+  overtimeDuration: 0,
+  startedAt: null,
+  pausedAt: null,
+  expiredAt: null,
+  pausedDuration: 0,
+  taskActualDuration: null,
+  context: null,
+  nextTask: null,
+};
+
+export const IDLE_BREAK_STATE: BreakState = {
+  sessionId: null,
+  previousTaskId: null,
+  previousTaskTitle: null,
+  label: 'Break',
+  status: 'idle',
   targetDuration: 0,
   elapsedTime: 0,
   remainingTime: 0,
   startedAt: null,
   pausedAt: null,
-  pausedDuration: 0,
-  taskActualDuration: null,
-  context: null,
-  nextTask: null,
 };
 
 export const IDLE_POMODORO_STATE: PomodoroState = {
@@ -49,8 +68,11 @@ export const IDLE_POMODORO_STATE: PomodoroState = {
 
 interface TimerStore {
   focus: FocusTimerState;
+  breakState: BreakState;
   pomodoro: PomodoroState;
   focusEvent: FocusCompletedEvent | null;
+  focusExpiredEvent: FocusExpiredEvent | null;
+  breakCompletedEvent: BreakCompletedEvent | null;
   pomodoroEvent: PomodoroCompletedEvent | null;
   initialized: boolean;
   error: string | null;
@@ -74,6 +96,18 @@ interface TimerStore {
   focusComplete: () => Promise<boolean>;
   focusSkip: () => Promise<boolean>;
   focusInterrupt: () => Promise<boolean>;
+  focusExtend: (addedMinutes: number) => Promise<boolean>;
+  focusContinueOvertime: () => Promise<boolean>;
+
+  breakStart: (
+    durationMs: number,
+    label?: string,
+    taskId?: string | null,
+  ) => Promise<boolean>;
+  breakPause: () => Promise<boolean>;
+  breakResume: () => Promise<boolean>;
+  breakExtend: (addedMinutes: number) => Promise<boolean>;
+  breakEnd: () => Promise<boolean>;
 
   pomodoroStart: (
     sessionType: PomodoroType,
@@ -85,6 +119,8 @@ interface TimerStore {
   pomodoroSkip: () => Promise<void>;
 
   clearFocusEvent: () => void;
+  clearFocusExpiredEvent: () => void;
+  clearBreakCompletedEvent: () => void;
   clearPomodoroEvent: () => void;
   clearError: () => void;
 }
@@ -93,8 +129,11 @@ let cleanup: (() => void) | null = null;
 
 export const useTimerStore = create<TimerStore>()((set) => ({
   focus: IDLE_FOCUS_STATE,
+  breakState: IDLE_BREAK_STATE,
   pomodoro: IDLE_POMODORO_STATE,
   focusEvent: null,
+  focusExpiredEvent: null,
+  breakCompletedEvent: null,
   pomodoroEvent: null,
   initialized: false,
   error: null,
@@ -111,12 +150,21 @@ export const useTimerStore = create<TimerStore>()((set) => ({
         // process, so reload tasks silently to reflect the persisted value.
         void useTaskStore.getState().refresh(true);
       }),
+      api.focus.onExpired((focusExpiredEvent) => set({ focusExpiredEvent })),
+      api.breaks.onState((breakState) => set({ breakState })),
+      api.breaks.onCompleted((breakCompletedEvent) => set({ breakCompletedEvent })),
       api.pomodoro.onState((pomodoro) => set({ pomodoro })),
       api.pomodoro.onCompleted((pomodoroEvent) => set({ pomodoroEvent })),
     ];
 
-    void Promise.all([api.focus.getState(), api.pomodoro.getState()])
-      .then(([focus, pomodoro]) => set({ focus, pomodoro, initialized: true }))
+    void Promise.all([
+      api.focus.getState(),
+      api.breaks.getState(),
+      api.pomodoro.getState(),
+    ])
+      .then(([focus, breakState, pomodoro]) =>
+        set({ focus, breakState, pomodoro, initialized: true }),
+      )
       .catch((error: unknown) =>
         set({ error: toErrorMessage(error), initialized: true }),
       );
@@ -225,6 +273,94 @@ export const useTimerStore = create<TimerStore>()((set) => ({
     }
   },
 
+  focusExtend: async (addedMinutes) => {
+    try {
+      const focus = await getApi().focus.extend({ addedMinutes });
+      set({ focus, focusExpiredEvent: null, error: null });
+      void useTaskStore.getState().refresh(true);
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  focusContinueOvertime: async () => {
+    try {
+      const focus = await getApi().focus.continueOvertime();
+      set({ focus, focusExpiredEvent: null, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  breakStart: async (durationMs, label, taskId) => {
+    try {
+      const breakState = await getApi().breaks.start({
+        durationMs,
+        label,
+        taskId,
+      });
+      set({
+        breakState,
+        breakCompletedEvent: null,
+        focusExpiredEvent: null,
+        error: null,
+      });
+      void useTaskStore.getState().refresh(true);
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  breakPause: async () => {
+    try {
+      const breakState = await getApi().breaks.pause();
+      set({ breakState, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  breakResume: async () => {
+    try {
+      const breakState = await getApi().breaks.resume();
+      set({ breakState, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  breakExtend: async (addedMinutes) => {
+    try {
+      const breakState = await getApi().breaks.extend({ addedMinutes });
+      set({ breakState, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
+  breakEnd: async () => {
+    try {
+      const breakState = await getApi().breaks.end();
+      set({ breakState, error: null });
+      return true;
+    } catch (error) {
+      set({ error: toErrorMessage(error) });
+      return false;
+    }
+  },
+
   pomodoroStart: async (sessionType, taskId = null) => {
     try {
       const pomodoro = await getApi().pomodoro.start({
@@ -274,6 +410,8 @@ export const useTimerStore = create<TimerStore>()((set) => ({
   },
 
   clearFocusEvent: () => set({ focusEvent: null }),
+  clearFocusExpiredEvent: () => set({ focusExpiredEvent: null }),
+  clearBreakCompletedEvent: () => set({ breakCompletedEvent: null }),
   clearPomodoroEvent: () => set({ pomodoroEvent: null }),
   clearError: () => set({ error: null }),
 }));

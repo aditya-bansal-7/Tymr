@@ -3,6 +3,7 @@ import type {
   FocusCompletedEvent,
   FocusContextInfo,
   FocusContextRef,
+  FocusExpiredEvent,
   FocusTaskRef,
   FocusTimerState,
   StartFocusInput,
@@ -41,11 +42,13 @@ export interface FocusEngineDeps {
     TaskRepository,
     'get' | 'addActualMinutes' | 'listOpenByStatus' | 'listOpenByProject'
   > &
-    Partial<Pick<TaskRepository, 'setWorkStatus'>>;
+    Partial<Pick<TaskRepository, 'setWorkStatus' | 'extendEstimate'>>;
   projects: Pick<ProjectRepository, 'get'>;
   now?: Clock;
   onState?: (state: FocusTimerState) => void;
   onCompleted?: (event: FocusCompletedEvent) => void;
+  onExpired?: (event: FocusExpiredEvent) => void;
+  onTaskChanged?: () => void;
 }
 
 export interface FocusEngine {
@@ -60,7 +63,9 @@ export interface FocusEngine {
   complete(): FocusTimerState;
   skip(): FocusTimerState;
   interrupt(): FocusTimerState;
-  /** Called by the main-process ticker. Completes the session at target. */
+  extend(addedMinutes: number): FocusTimerState;
+  continueOvertime(): FocusTimerState;
+  /** Called by the main-process ticker. Expires timed sessions at target. */
   tick(): void;
   /** Restores persisted sessions after an application restart. */
   recover(): FocusTimerState;
@@ -72,11 +77,14 @@ export const idleFocusState = (): FocusTimerState => ({
   taskId: null,
   taskTitle: null,
   status: 'idle',
+  mode: 'timed',
   targetDuration: 0,
   elapsedTime: 0,
   remainingTime: 0,
+  overtimeDuration: 0,
   startedAt: null,
   pausedAt: null,
+  expiredAt: null,
   pausedDuration: 0,
   taskActualDuration: null,
   context: null,
@@ -91,19 +99,26 @@ function rawElapsed(row: FocusSession, now: number): number {
   if (row.status === 'active') {
     return Math.max(0, now - start - pausedDuration);
   }
-  if (row.status === 'paused') {
-    const pausedAt = parseEpoch(row.paused_at);
+  if (row.status === 'paused' || row.status === 'expired') {
+    const pausedAt = parseEpoch(row.paused_at ?? row.expired_at);
     if (pausedAt === null) return row.elapsed_time ?? 0;
     return Math.max(0, pausedAt - start - pausedDuration);
   }
   return row.elapsed_time ?? 0;
 }
 
-/** Effective focus duration for a task: its estimate when present, else 25 min. */
-export function focusDurationForTask(task: Task): number {
+/**
+ * Effective focus duration for a task: remaining estimated minutes when an
+ * estimate is present and not yet exceeded, otherwise the 25 min default.
+ */
+export function focusDurationForTask(
+  task: Pick<Task, 'estimated_duration' | 'actual_duration'>,
+): number {
   const estimate = task.estimated_duration;
+  const actual = task.actual_duration ?? 0;
   if (estimate && estimate > 0) {
-    return clamp(estimate * 60_000, MIN_FOCUS_DURATION_MS, MAX_FOCUS_DURATION_MS);
+    const remaining = estimate > actual ? estimate - actual : estimate;
+    return clamp(remaining * 60_000, MIN_FOCUS_DURATION_MS, MAX_FOCUS_DURATION_MS);
   }
   return DEFAULT_FOCUS_DURATION_MS;
 }
@@ -159,9 +174,14 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
     if (!row) return idleFocusState();
 
     const target = row.target_duration;
-    const elapsed = clamp(rawElapsed(row, at), 0, target);
+    const mode = row.mode === 'overtime' ? 'overtime' : 'timed';
+    const raw = rawElapsed(row, at);
+    const elapsed = mode === 'overtime' ? Math.max(0, raw) : clamp(raw, 0, target);
     const task = tasks.get(row.task_id);
-    const isLive = row.status === 'active' || row.status === 'paused';
+    const isLive =
+      row.status === 'active' ||
+      row.status === 'paused' ||
+      row.status === 'expired';
 
     let context: FocusContextInfo | null = null;
     let nextTask: FocusTaskRef | null = null;
@@ -189,11 +209,14 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       taskId: row.task_id,
       taskTitle: task?.title ?? null,
       status: isLive ? row.status : 'idle',
+      mode,
       targetDuration: target,
       elapsedTime: elapsed,
-      remainingTime: Math.max(0, target - elapsed),
+      remainingTime: mode === 'overtime' ? 0 : Math.max(0, target - elapsed),
+      overtimeDuration: mode === 'overtime' ? Math.max(0, elapsed - target) : 0,
       startedAt: parseEpoch(row.start_time),
       pausedAt: parseEpoch(row.paused_at),
+      expiredAt: parseEpoch(row.expired_at),
       pausedDuration: row.paused_duration ?? 0,
       taskActualDuration: task?.actual_duration ?? null,
       context,
@@ -210,12 +233,17 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
     status: 'completed' | 'skipped' | 'interrupted',
   ): { updated: FocusSession; elapsed: number; event: FocusCompletedEvent } => {
     const at = now();
-    const elapsed = clamp(rawElapsed(row, at), 0, row.target_duration);
+    const raw = rawElapsed(row, at);
+    const elapsed =
+      row.mode === 'overtime'
+        ? Math.max(0, raw)
+        : clamp(raw, 0, row.target_duration);
 
     const updated = repo.update(row.id, {
       status,
       end_time: String(at),
       paused_at: null,
+      expired_at: null,
       elapsed_time: elapsed,
     });
 
@@ -243,17 +271,15 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
     return { updated, elapsed, event };
   };
 
-  /** Finalises any previous open session before a new one starts. */
-  const finalizeOpenSessions = (): void => {
+  /** Finalises any previous open session before a new one starts, preserving tracked time. */
+  const finalizeOpenSessions = (): FocusCompletedEvent[] => {
+    const events: FocusCompletedEvent[] = [];
     const openSessions = repo.getOpenAll();
     for (const open of openSessions) {
-      const at = now();
-      const reachedTarget =
-        open.status === 'active' &&
-        rawElapsed(open, at) >= open.target_duration;
-      const { event } = finalize(open, reachedTarget ? 'completed' : 'skipped');
-      deps.onCompleted?.(event);
+      const { event } = finalize(open, 'completed');
+      events.push(event);
     }
+    return events;
   };
 
   const engine: FocusEngine = {
@@ -277,7 +303,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
 
       // A single focus session can be open at a time. Finalise any previous
       // open session before starting a new one.
-      finalizeOpenSessions();
+      const completedEvents = finalizeOpenSessions();
 
       const at = now();
       const created = repo.create({
@@ -290,6 +316,9 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       });
       tasks.setWorkStatus?.(input.taskId, 'in_progress', true);
 
+      for (const event of completedEvents) {
+        deps.onCompleted?.(event);
+      }
       const state = buildState(created);
       emitState(state);
       return state;
@@ -318,7 +347,7 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         );
       }
 
-      finalizeOpenSessions();
+      const completedEvents = finalizeOpenSessions();
 
       const at = now();
       const target = input.targetDurationMs ?? focusDurationForTask(first);
@@ -332,6 +361,9 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       });
       tasks.setWorkStatus?.(first.id, 'in_progress', true);
 
+      for (const event of completedEvents) {
+        deps.onCompleted?.(event);
+      }
       const state = buildState(created);
       emitState(state);
       return state;
@@ -460,13 +492,96 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
       return idle;
     },
 
+    extend(addedMinutes: number): FocusTimerState {
+      const row = repo.getOpen();
+      if (!row) {
+        throw new AppError('NO_ACTIVE_SESSION', 'No active focus session to extend');
+      }
+
+      const at = now();
+      const addedMs = addedMinutes * 60_000;
+      const nextTarget = row.target_duration + addedMs;
+
+      tasks.extendEstimate?.(row.task_id, addedMinutes, row.id);
+
+      let nextStatus = row.status;
+      let nextPausedAt = row.paused_at;
+      let nextPausedDuration = row.paused_duration ?? 0;
+
+      if (row.status === 'expired') {
+        const expiredAt = parseEpoch(row.expired_at ?? row.paused_at) ?? at;
+        nextPausedDuration += Math.max(0, at - expiredAt);
+        nextStatus = 'active';
+        nextPausedAt = null;
+      }
+
+      const updated = repo.update(row.id, {
+        status: nextStatus,
+        mode: 'timed',
+        target_duration: nextTarget,
+        paused_at: nextPausedAt,
+        expired_at: null,
+        paused_duration: nextPausedDuration,
+      });
+      if (nextStatus === 'active') {
+        tasks.setWorkStatus?.(row.task_id, 'in_progress', true);
+      }
+
+      deps.onTaskChanged?.();
+      const state = buildState(updated);
+      emitState(state);
+      return state;
+    },
+
+    continueOvertime(): FocusTimerState {
+      const row = repo.getOpen();
+      if (!row) {
+        throw new AppError('NO_ACTIVE_SESSION', 'No active focus session to continue');
+      }
+
+      const at = now();
+      let nextPausedDuration = row.paused_duration ?? 0;
+      if (row.status === 'paused' || row.status === 'expired') {
+        const pausedAt = parseEpoch(row.paused_at ?? row.expired_at) ?? at;
+        nextPausedDuration += Math.max(0, at - pausedAt);
+      }
+
+      const updated = repo.update(row.id, {
+        status: 'active',
+        mode: 'overtime',
+        paused_at: null,
+        expired_at: null,
+        paused_duration: nextPausedDuration,
+      });
+      tasks.setWorkStatus?.(row.task_id, 'in_progress', true);
+      deps.onTaskChanged?.();
+
+      const state = buildState(updated);
+      emitState(state);
+      return state;
+    },
+
     tick(): void {
       const row = repo.getOpen();
       if (!row || row.status !== 'active') return;
 
       const at = now();
-      if (rawElapsed(row, at) >= row.target_duration) {
-        engine.complete();
+      if (row.mode !== 'overtime' && rawElapsed(row, at) >= row.target_duration) {
+        const updated = repo.update(row.id, {
+          status: 'expired',
+          paused_at: String(at),
+          expired_at: String(at),
+          elapsed_time: row.target_duration,
+        });
+        const task = tasks.get(row.task_id);
+        deps.onExpired?.({
+          sessionId: row.id,
+          taskId: row.task_id,
+          taskTitle: task?.title ?? null,
+          elapsedTime: row.target_duration,
+          targetDuration: row.target_duration,
+        });
+        emitState(buildState(updated));
         return;
       }
       emitState(buildState(row));
@@ -489,11 +604,33 @@ export function createFocusEngine(deps: FocusEngineDeps): FocusEngine {
         return idle;
       }
 
-      if (rawElapsed(row, now()) >= row.target_duration) {
-        // The target elapsed while the app was closed (whether the session was
-        // active or paused right at the target): finalise it.
-        engine.complete();
-        return idleFocusState();
+      const at = now();
+      if (
+        row.status === 'active' &&
+        row.mode !== 'overtime' &&
+        rawElapsed(row, at) >= row.target_duration
+      ) {
+        // The target elapsed while the app was closed: mark expired (never
+        // auto-complete the task) and notify the user.
+        const start = parseEpoch(row.start_time) ?? at;
+        const expiryEpoch = start + (row.paused_duration ?? 0) + row.target_duration;
+        const updated = repo.update(row.id, {
+          status: 'expired',
+          paused_at: String(expiryEpoch),
+          expired_at: String(expiryEpoch),
+          elapsed_time: row.target_duration,
+        });
+        const task = tasks.get(row.task_id);
+        deps.onExpired?.({
+          sessionId: row.id,
+          taskId: row.task_id,
+          taskTitle: task?.title ?? null,
+          elapsedTime: row.target_duration,
+          targetDuration: row.target_duration,
+        });
+        const state = buildState(updated);
+        emitState(state);
+        return state;
       }
 
       const state = buildState(row);

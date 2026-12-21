@@ -1,5 +1,7 @@
 import { and, asc, eq, max, sql } from 'drizzle-orm';
 import {
+  breakSessions,
+  estimateChanges,
   focusSessions,
   lists,
   pomodoroSessions,
@@ -9,6 +11,7 @@ import {
   taskNotes,
   taskTags,
   tasks,
+  type EstimateChange,
   type NewTask,
   type Task,
 } from '../../shared/schemas/task-schema';
@@ -38,6 +41,8 @@ export interface TaskRepository {
   toggle(id: string, completed: boolean): Task;
   reorder(status: TaskStatus, orderedIds: string[]): Task[];
   addActualMinutes(id: string, minutes: number): Task | null;
+  extendEstimate(id: string, addedMinutes: number, sessionId?: string | null): Task;
+  listEstimateChanges(taskId: string): EstimateChange[];
   setWorkStatus(id: string, workStatus: TaskWorkStatus, touchLastWorked?: boolean): Task | null;
 }
 
@@ -147,6 +152,7 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
         project_id: projectId,
         list_id: listId,
         estimated_duration: input.estimatedDuration ?? null,
+        original_estimated_duration: input.estimatedDuration ?? null,
         actual_duration: 0,
         scheduled_date: input.scheduledDate ?? null,
         scheduled_start_time: input.scheduledStartTime ?? null,
@@ -239,6 +245,11 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
         tx.delete(reminders).where(eq(reminders.task_id, id)).run();
         tx.delete(subtasks).where(eq(subtasks.task_id, id)).run();
         tx.delete(taskTags).where(eq(taskTags.task_id, id)).run();
+        tx.delete(estimateChanges).where(eq(estimateChanges.task_id, id)).run();
+        tx.update(breakSessions)
+          .set({ previous_task_id: null })
+          .where(eq(breakSessions.previous_task_id, id))
+          .run();
         tx.delete(focusSessions).where(eq(focusSessions.task_id, id)).run();
         tx.delete(pomodoroSessions).where(eq(pomodoroSessions.task_id, id)).run();
         tx.delete(tasks).where(eq(tasks.id, id)).run();
@@ -313,6 +324,56 @@ export function createTaskRepository(db: AppDatabase): TaskRepository {
           .returning()
           .get() ?? null
       );
+    },
+
+    extendEstimate(
+      id: string,
+      addedMinutes: number,
+      sessionId: string | null = null,
+    ): Task {
+      return db.transaction((tx) => {
+        const current = tx.select().from(tasks).where(eq(tasks.id, id)).get();
+        if (!current) {
+          throw new AppError('TASK_NOT_FOUND', `Task ${id} was not found`);
+        }
+        const now = nowIso();
+        const previous = current.estimated_duration ?? null;
+        const base = previous ?? current.actual_duration ?? 0;
+        const nextEstimate = Math.max(1, base + addedMinutes);
+        const original =
+          current.original_estimated_duration ?? current.estimated_duration ?? null;
+
+        tx.insert(estimateChanges)
+          .values({
+            task_id: id,
+            session_id: sessionId,
+            previous_estimate: previous,
+            added_minutes: addedMinutes,
+            new_estimate: nextEstimate,
+            created_at: now,
+          })
+          .run();
+
+        return tx
+          .update(tasks)
+          .set({
+            estimated_duration: nextEstimate,
+            original_estimated_duration: original,
+            updated_at: now,
+          })
+          .where(eq(tasks.id, id))
+          .returning()
+          .get();
+      });
+    },
+
+    listEstimateChanges(taskId: string): EstimateChange[] {
+      return db
+        .select()
+        .from(estimateChanges)
+        .where(eq(estimateChanges.task_id, taskId))
+        .orderBy(asc(estimateChanges.created_at))
+        .all();
     },
 
     setWorkStatus(

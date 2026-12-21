@@ -17,7 +17,7 @@ export const FOCUS_WINDOW_SIZES: Record<
   { width: number; height: number }
 > = {
   // Compact widget: ~300-360px wide x 100-130px high.
-  compact: { width: 348, height: 116 },
+  compact: { width: 360, height: 128 },
   // Expanded panel: ~360-420px wide x 520-680px high.
   expanded: { width: 404, height: 620 },
 };

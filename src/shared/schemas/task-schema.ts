@@ -103,6 +103,7 @@ export const tasks = sqliteTable(
       onDelete: 'set null',
     }),
     estimated_duration: integer('estimated_duration'), // in minutes
+    original_estimated_duration: integer('original_estimated_duration'), // initial estimate before extensions
     actual_duration: integer('actual_duration').notNull().default(0), // in minutes
     scheduled_date: text('scheduled_date'), // YYYY-MM-DD
     scheduled_start_time: text('scheduled_start_time'), // HH:MM
@@ -168,11 +169,17 @@ export const focusSessions = sqliteTable(
     end_time: text('end_time'),
     /** Epoch milliseconds, stored as text. */
     paused_at: text('paused_at'),
+    /** Epoch milliseconds when the timed estimate expired, or null. */
+    expired_at: text('expired_at'),
     target_duration: integer('target_duration').notNull(), // milliseconds
     elapsed_time: integer('elapsed_time').notNull().default(0), // milliseconds
     paused_duration: integer('paused_duration').notNull().default(0), // milliseconds
+    mode: text('mode')
+      .$type<'timed' | 'overtime'>()
+      .notNull()
+      .default('timed'),
     status: text('status')
-      .$type<'active' | 'paused' | 'completed' | 'skipped' | 'interrupted'>()
+      .$type<'active' | 'paused' | 'expired' | 'completed' | 'skipped' | 'interrupted'>()
       .notNull()
       .default('active'),
     notes: text('notes'),
@@ -305,6 +312,51 @@ export const templateTasks = sqliteTable(
   (t) => [index('template_tasks_template_idx').on(t.template_id, t.sort_order)],
 );
 
+// Estimate extension history
+export const estimateChanges = sqliteTable(
+  'estimate_changes',
+  {
+    id: text('id').primaryKey().$defaultFn(newId),
+    task_id: text('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    session_id: text('session_id'),
+    previous_estimate: integer('previous_estimate'),
+    added_minutes: integer('added_minutes').notNull(),
+    new_estimate: integer('new_estimate').notNull(),
+    created_at: text('created_at').notNull().$defaultFn(nowIso),
+  },
+  (t) => [index('estimate_changes_task_idx').on(t.task_id)],
+);
+
+// Dedicated break sessions (never counted toward task actual duration)
+export const breakSessions = sqliteTable(
+  'break_sessions',
+  {
+    id: text('id').primaryKey().$defaultFn(newId),
+    previous_task_id: text('previous_task_id').references(() => tasks.id, {
+      onDelete: 'set null',
+    }),
+    label: text('label').notNull().default('Break'),
+    /** Epoch milliseconds, stored as text. */
+    start_time: text('start_time').notNull(),
+    /** Epoch milliseconds, stored as text. */
+    end_time: text('end_time'),
+    /** Epoch milliseconds, stored as text. */
+    paused_at: text('paused_at'),
+    target_duration: integer('target_duration').notNull(), // milliseconds
+    elapsed_time: integer('elapsed_time').notNull().default(0), // milliseconds
+    paused_duration: integer('paused_duration').notNull().default(0), // milliseconds
+    status: text('status')
+      .$type<'active' | 'paused' | 'completed' | 'ended_early'>()
+      .notNull()
+      .default('active'),
+    created_at: text('created_at').notNull().$defaultFn(nowIso),
+    updated_at: text('updated_at').notNull().$defaultFn(nowIso).$onUpdateFn(nowIso),
+  },
+  (t) => [index('break_sessions_status_idx').on(t.status)],
+);
+
 /** Every table, in dependency order, used by the runtime bootstrap. */
 export const ALL_TABLES = [
   users,
@@ -321,6 +373,8 @@ export const ALL_TABLES = [
   userSettings,
   taskTemplates,
   templateTasks,
+  estimateChanges,
+  breakSessions,
 ] as const;
 
 // Types for inference
@@ -343,3 +397,5 @@ export type TaskTemplate = InferSelectModel<typeof taskTemplates>;
 export type NewTaskTemplate = InferInsertModel<typeof taskTemplates>;
 export type TemplateTask = InferSelectModel<typeof templateTasks>;
 export type NewTemplateTask = InferInsertModel<typeof templateTasks>;
+export type EstimateChange = InferSelectModel<typeof estimateChanges>;
+export type BreakSession = InferSelectModel<typeof breakSessions>;

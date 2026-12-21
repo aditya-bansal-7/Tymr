@@ -33,6 +33,10 @@ import { ProjectsView } from './features/views/ProjectsView';
 import { ProjectView } from './features/views/ProjectView';
 import { ReportsView } from './features/views/ReportsView';
 import { SettingsView } from './features/views/SettingsView';
+import {
+  BreakEndedCard,
+  ExpiryPromptCard,
+} from './features/focus/ExpiryAndBreakPanels';
 import { FocusModeView } from './features/focus/FocusModeView';
 import { Button } from './components/ui/button';
 import { Skeleton } from './components/ui/skeleton';
@@ -128,8 +132,21 @@ export function App() {
   const clearError = useTaskStore((state) => state.clearError);
 
   const focus = useTimerStore((state) => state.focus);
+  const breakState = useTimerStore((state) => state.breakState);
   const focusEvent = useTimerStore((state) => state.focusEvent);
+  const breakCompletedEvent = useTimerStore((state) => state.breakCompletedEvent);
   const clearFocusEvent = useTimerStore((state) => state.clearFocusEvent);
+  const clearFocusExpiredEvent = useTimerStore(
+    (state) => state.clearFocusExpiredEvent,
+  );
+  const clearBreakCompletedEvent = useTimerStore(
+    (state) => state.clearBreakCompletedEvent,
+  );
+  const focusExtend = useTimerStore((state) => state.focusExtend);
+  const focusContinueOvertime = useTimerStore(
+    (state) => state.focusContinueOvertime,
+  );
+  const breakStart = useTimerStore((state) => state.breakStart);
   const initTimers = useTimerStore((state) => state.init);
 
   const isDark = useThemeStore((state) => state.isDark);
@@ -150,6 +167,7 @@ export function App() {
   }>({ status: 'inbox', projectId: null });
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null);
+  const [dismissedExpiryAt, setDismissedExpiryAt] = useState<number | null>(null);
 
   useEffect(() => {
     void refresh();
@@ -520,7 +538,11 @@ export function App() {
           'Project'
         : VIEW_TITLES[view.kind];
 
-  const liveFocus = focus.status === 'active' || focus.status === 'paused';
+  const liveFocus =
+    focus.status === 'active' ||
+    focus.status === 'paused' ||
+    focus.status === 'expired' ||
+    breakState.status !== 'idle';
 
   if (loading && tasks.length === 0 && !error) {
     return <AppSkeleton />;
@@ -681,9 +703,84 @@ export function App() {
                   <div className="mb-5">
                     <ActiveFocusBanner
                       focus={focus}
+                      breakState={breakState}
                       onOpenFocusMode={() => setFocusModeOpen(true)}
                       onOpenFocusWindow={() => void openFocusWindow()}
                       onPauseResume={() => void handlePauseResume()}
+                    />
+                  </div>
+                ) : null}
+
+                {focus.status === 'expired' &&
+                dismissedExpiryAt !== focus.expiredAt &&
+                !focusModeOpen ? (
+                  <div className="mb-5">
+                    <ExpiryPromptCard
+                      taskTitle={focus.taskTitle}
+                      elapsedTime={focus.elapsedTime}
+                      onCompleteTask={() => {
+                        if (focus.taskId) {
+                          void handleCompleteInFocusMode(focus.taskId);
+                        }
+                        clearFocusExpiredEvent();
+                      }}
+                      onExtendTime={(mins) => {
+                        void focusExtend(mins).then((ok) => {
+                          if (!ok) {
+                            toast.error('Could not extend time', {
+                              description:
+                                useTimerStore.getState().error ?? undefined,
+                            });
+                          }
+                        });
+                      }}
+                      onStartBreak={(mins, label) => {
+                        void breakStart(
+                          mins * 60_000,
+                          label,
+                          focus.taskId,
+                        ).then((ok) => {
+                          if (!ok) {
+                            toast.error('Could not start break', {
+                              description:
+                                useTimerStore.getState().error ?? undefined,
+                            });
+                          }
+                        });
+                      }}
+                      onContinueWithoutEstimate={() => {
+                        void focusContinueOvertime().then((ok) => {
+                          if (!ok) {
+                            toast.error('Could not continue without estimate', {
+                              description:
+                                useTimerStore.getState().error ?? undefined,
+                            });
+                          }
+                        });
+                      }}
+                      onDismiss={() => {
+                        setDismissedExpiryAt(focus.expiredAt);
+                        clearFocusExpiredEvent();
+                      }}
+                    />
+                  </div>
+                ) : null}
+
+                {breakCompletedEvent && breakState.status === 'idle' && !focusModeOpen ? (
+                  <div className="mb-5">
+                    <BreakEndedCard
+                      event={breakCompletedEvent}
+                      onResumePreviousTask={() => {
+                        const prevId = breakCompletedEvent.previousTaskId;
+                        const prevTask = prevId
+                          ? tasks.find((t) => t.id === prevId)
+                          : null;
+                        if (prevTask) {
+                          void startTaskFocus(prevTask, null);
+                        }
+                        clearBreakCompletedEvent();
+                      }}
+                      onDismiss={clearBreakCompletedEvent}
                     />
                   </div>
                 ) : null}

@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Coffee,
   Flag,
   Folder,
   LayoutDashboard,
@@ -14,13 +15,20 @@ import {
   Pin,
   PinOff,
   Play,
+  Plus,
   SkipForward,
   Square,
   Timer,
   X,
 } from 'lucide-react';
-import type { FocusTimerState, FocusWindowState } from '../../../shared/ipc';
-import type { Task } from '../../../shared/schemas/task-schema';
+import type { TaskPriority } from '../../../shared/constants';
+import type {
+  BreakCompletedEvent,
+  BreakState,
+  FocusTimerState,
+  FocusWindowState,
+} from '../../../shared/ipc';
+import type { Project, Task } from '../../../shared/schemas/task-schema';
 import type { TaskExtras } from '../../hooks/useTaskExtras';
 import { cn } from '../../lib/cn';
 import {
@@ -44,6 +52,12 @@ import {
   NotesSection,
   SubtasksSection,
 } from '../tasks/TaskExtrasSections';
+import {
+  BreakEndedCard,
+  BreakPanelCard,
+  ExpiryPromptCard,
+} from './ExpiryAndBreakPanels';
+import { FocusQueueSection } from './FocusQueueSection';
 import type { CompletedInfo } from './types';
 
 const HEADER_ICON_BUTTON =
@@ -51,12 +65,17 @@ const HEADER_ICON_BUTTON =
 
 export interface FocusExpandedProps {
   focus: FocusTimerState;
+  breakState: BreakState;
+  breakCompletedEvent: BreakCompletedEvent | null;
   completed: CompletedInfo | null;
   windowState: FocusWindowState;
   task: Task | null;
   projectName: string | null;
+  projects: Project[];
   extras: TaskExtras;
   openTasks: Task[];
+  queueTasks: Task[];
+  completedTasks: Task[];
   busy: boolean;
   actionError: string | null;
   onPauseResume: () => void;
@@ -68,6 +87,20 @@ export interface FocusExpandedProps {
   onMarkComplete: () => void;
   onSwitchTask: (task: Task) => void;
   onStartNext: () => void;
+  onExtendTime: (minutes: number) => void;
+  onContinueOvertime: () => void;
+  onStartBreak: (minutes: number, label?: string) => void;
+  onBreakPauseResume: () => void;
+  onBreakExtend: (minutes: number) => void;
+  onBreakEnd: () => void;
+  onResumePreviousFromBreak: () => void;
+  onDismissBreakEnded: () => void;
+  onAddQueueTask: (title: string, estimatedMinutes?: number | null) => Promise<boolean>;
+  onToggleQueueTask: (taskId: string, completed: boolean) => Promise<void>;
+  onRenameQueueTask: (taskId: string, title: string) => Promise<void>;
+  onChangeQueuePriority: (taskId: string, priority: TaskPriority) => Promise<void>;
+  onRemoveFromQueue: (taskId: string) => Promise<void>;
+  onReorderQueue: (draggedId: string, targetId: string) => Promise<void>;
   onTogglePin: () => void;
   onClose: () => void;
 }
@@ -328,12 +361,17 @@ function FooterActions({
  */
 export function FocusExpanded({
   focus,
+  breakState,
+  breakCompletedEvent,
   completed,
   windowState,
   task,
   projectName,
+  projects,
   extras,
   openTasks,
+  queueTasks,
+  completedTasks,
   busy,
   actionError,
   onPauseResume,
@@ -345,11 +383,81 @@ export function FocusExpanded({
   onMarkComplete,
   onSwitchTask,
   onStartNext,
+  onExtendTime,
+  onContinueOvertime,
+  onStartBreak,
+  onBreakPauseResume,
+  onBreakExtend,
+  onBreakEnd,
+  onResumePreviousFromBreak,
+  onDismissBreakEnded,
+  onAddQueueTask,
+  onToggleQueueTask,
+  onRenameQueueTask,
+  onChangeQueuePriority,
+  onRemoveFromQueue,
+  onReorderQueue,
   onTogglePin,
   onClose,
 }: FocusExpandedProps) {
-  const isLive = focus.status === 'active' || focus.status === 'paused';
+  const [quickPanel, setQuickPanel] = useState<'none' | 'extend' | 'break'>('none');
+  const isLive =
+    focus.status === 'active' ||
+    focus.status === 'paused' ||
+    focus.status === 'expired';
   const isActive = focus.status === 'active';
+
+  if (breakState.status !== 'idle') {
+    return (
+      <div className="tymr-focus-bg flex h-screen w-screen flex-col overflow-hidden border border-lilac/35 text-fg">
+        <ExpandedHeader
+          statusLabel={breakState.status === 'active' ? 'On Break' : 'Break Paused'}
+          statusTone="muted"
+          title={breakState.label}
+          subtitle={
+            breakState.previousTaskTitle
+              ? `Paused: ${breakState.previousTaskTitle}`
+              : 'Recharging'
+          }
+          alwaysOnTop={windowState.alwaysOnTop}
+          onTogglePin={onTogglePin}
+          onCollapse={onCollapse}
+          onOpenDashboard={onOpenDashboard}
+          onClose={onClose}
+        />
+        <div className="no-drag flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <BreakPanelCard
+            breakState={breakState}
+            busy={busy}
+            compact
+            onPauseResume={onBreakPauseResume}
+            onEndBreak={onBreakEnd}
+            onExtendBreak={onBreakExtend}
+            onResumePreviousTask={onResumePreviousFromBreak}
+          />
+          <FocusQueueSection
+            tasks={queueTasks}
+            completedTasks={completedTasks}
+            projects={projects}
+            isLive={false}
+            busy={busy}
+            onStartTask={onSwitchTask}
+            onAddTask={onAddQueueTask}
+            onToggleComplete={onToggleQueueTask}
+            onRenameTask={onRenameQueueTask}
+            onChangePriority={onChangeQueuePriority}
+            onRemoveFromQueue={onRemoveFromQueue}
+            onReorder={onReorderQueue}
+          />
+        </div>
+        {actionError ? (
+          <p className="border-t border-danger/30 bg-danger-soft px-4 py-1.5 text-[11px] text-danger" role="alert">
+            {actionError}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   if (completed) {
     const contextLabel = completed.context
@@ -358,7 +466,7 @@ export function FocusExpanded({
     const targetMinutes = Math.max(1, Math.round(completed.targetDuration / 60_000));
     const canComplete = task ? task.status !== 'done' : true;
     return (
-      <div className="flex h-screen w-screen flex-col overflow-hidden border border-border-strong bg-workspace text-fg">
+      <div className="tymr-focus-bg flex h-screen w-screen flex-col overflow-hidden border border-border-strong text-fg">
         <ExpandedHeader
           statusLabel="Session complete"
           statusTone="success"
@@ -420,9 +528,26 @@ export function FocusExpanded({
             </div>
           ) : completed.context ? (
             <p className="text-[13px] text-fg-muted">
-              You reached the end of {completed.context.label}. Pick another task to keep going.
+              You reached the end of {completed.context.label}. Add or pick another task below to keep going.
             </p>
           ) : null}
+
+          <FocusQueueSection
+            tasks={queueTasks}
+            completedTasks={completedTasks}
+            projects={projects}
+            nextTaskId={completed.nextTask?.id ?? null}
+            contextLabel={completed.context?.label ?? null}
+            isLive={false}
+            busy={busy}
+            onStartTask={onSwitchTask}
+            onAddTask={onAddQueueTask}
+            onToggleComplete={onToggleQueueTask}
+            onRenameTask={onRenameQueueTask}
+            onChangePriority={onChangeQueuePriority}
+            onRemoveFromQueue={onRemoveFromQueue}
+            onReorder={onReorderQueue}
+          />
         </div>
 
         <FooterActions
@@ -451,40 +576,72 @@ export function FocusExpanded({
 
   if (!isLive) {
     return (
-      <div className="flex h-screen w-screen flex-col overflow-hidden border border-border-strong bg-workspace text-fg">
+      <div className="tymr-focus-bg flex h-screen w-screen flex-col overflow-hidden border border-border-strong text-fg">
         <ExpandedHeader
           statusLabel="Ready"
           statusTone="muted"
           title="TYMR Focus"
-          subtitle="No active session"
+          subtitle="Pick a task or add one to start"
           alwaysOnTop={windowState.alwaysOnTop}
           onTogglePin={onTogglePin}
           onCollapse={onCollapse}
           onOpenDashboard={onOpenDashboard}
           onClose={onClose}
         />
-        <div className="no-drag flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-            <Timer className="h-5 w-5" />
+        <div className="no-drag flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {breakCompletedEvent ? (
+            <BreakEndedCard
+              event={breakCompletedEvent}
+              busy={busy}
+              onResumePreviousTask={onResumePreviousFromBreak}
+              onDismiss={onDismissBreakEnded}
+            />
+          ) : null}
+          <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface px-3.5 py-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <Timer className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-fg">Ready to focus</p>
+              <p className="text-[11.5px] text-fg-muted">
+                Click any task below to start focusing.
+              </p>
+            </div>
+            <Button variant="secondary" size="sm" className="h-8 shrink-0 text-xs" onClick={onOpenDashboard}>
+              <LayoutDashboard />
+              Workspace
+            </Button>
           </div>
-          <div>
-            <p className="text-sm font-semibold">No active focus session</p>
-            <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
-              Start focusing from any task or task list in TYMR. The floating
-              timer stays on top while you work.
-            </p>
-          </div>
-          <Button variant="primary" size="sm" className="mt-1" onClick={onOpenDashboard}>
-            <LayoutDashboard />
-            Open workspace
-          </Button>
+
+          <FocusQueueSection
+            tasks={queueTasks}
+            completedTasks={completedTasks}
+            projects={projects}
+            isLive={false}
+            busy={busy}
+            onStartTask={onSwitchTask}
+            onAddTask={onAddQueueTask}
+            onToggleComplete={onToggleQueueTask}
+            onRenameTask={onRenameQueueTask}
+            onChangePriority={onChangeQueuePriority}
+            onRemoveFromQueue={onRemoveFromQueue}
+            onReorder={onReorderQueue}
+          />
         </div>
+        {actionError ? (
+          <p className="border-t border-danger/30 bg-danger-soft px-4 py-1.5 text-[11px] text-danger" role="alert">
+            {actionError}
+          </p>
+        ) : null}
       </div>
     );
   }
 
-  const progress =
-    focus.targetDuration > 0
+  const isOvertime = focus.mode === 'overtime';
+  const isExpired = focus.status === 'expired';
+  const progress = isOvertime
+    ? 1
+    : focus.targetDuration > 0
       ? Math.min(1, focus.elapsedTime / focus.targetDuration)
       : 0;
   const targetMinutes = Math.max(1, Math.round(focus.targetDuration / 60_000));
@@ -496,13 +653,26 @@ export function FocusExpanded({
   const dueDate = task?.due_date ?? null;
   const dueOverdue = dueDate ? isOverdue(dueDate) : false;
   const recordedMinutes = task?.actual_duration ?? 0;
-  const otherQueueTasks = openTasks.filter((t) => t.id !== focus.taskId).slice(0, 4);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden border border-border-strong bg-workspace text-fg">
+    <div className="tymr-focus-bg flex h-screen w-screen flex-col overflow-hidden border border-border-strong text-fg">
       <ExpandedHeader
-        statusLabel={isActive ? 'Focusing' : 'Paused'}
-        statusTone={isActive ? 'accent' : 'warning'}
+        statusLabel={
+          isExpired
+            ? "Time's up"
+            : isOvertime
+              ? 'Overtime'
+              : isActive
+                ? 'Focusing'
+                : 'Paused'
+        }
+        statusTone={
+          isExpired || isOvertime
+            ? 'warning'
+            : isActive
+              ? 'accent'
+              : 'warning'
+        }
         title={focus.taskTitle ?? 'Focus session'}
         subtitle={projectName ?? 'No project'}
         contextLabel={contextLabel}
@@ -514,69 +684,172 @@ export function FocusExpanded({
       />
 
       <div className="shrink-0 border-b border-border-subtle px-5 pb-4 pt-4">
-        <div className="flex items-end justify-between gap-2">
-          <span className="font-mono text-[42px] font-semibold leading-none tracking-tight tabular-nums text-fg">
-            {formatClock(focus.remainingTime)}
-          </span>
-          <div className="pb-1 text-right text-[11px] leading-relaxed text-fg-muted">
-            <div>of {targetMinutes} min</div>
-            <div className="text-fg-subtle">
-              {minutesLeft === 0 ? 'finishing' : `${minutesLeft} min left`}
+        {isExpired ? (
+          <ExpiryPromptCard
+            taskTitle={focus.taskTitle}
+            elapsedTime={focus.elapsedTime}
+            busy={busy}
+            compact
+            onCompleteTask={onMarkComplete}
+            onExtendTime={onExtendTime}
+            onStartBreak={onStartBreak}
+            onContinueWithoutEstimate={onContinueOvertime}
+          />
+        ) : (
+          <>
+            <div className="flex items-end justify-between gap-2">
+              <span
+                className={cn(
+                  'font-mono text-[42px] font-semibold leading-none tracking-tight tabular-nums',
+                  isOvertime ? 'text-orange' : 'text-fg',
+                )}
+              >
+                {isOvertime
+                  ? `+${formatClock(focus.overtimeDuration)}`
+                  : formatClock(focus.remainingTime)}
+              </span>
+              <div className="pb-1 text-right text-[11px] leading-relaxed text-fg-muted">
+                <div>
+                  {isOvertime
+                    ? `${formatDurationMs(focus.elapsedTime)} total`
+                    : `of ${targetMinutes} min`}
+                </div>
+                <div className={isOvertime ? 'font-medium text-orange' : 'text-fg-subtle'}>
+                  {isOvertime
+                    ? 'Overtime (no limit)'
+                    : minutesLeft === 0
+                      ? 'finishing'
+                      : `${minutesLeft} min left`}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <ProgressBar
-          value={progress}
-          className="mt-3"
-          indicatorClassName={isActive ? 'bg-accent' : 'bg-orange'}
-          label="Focus session progress"
-        />
+            <ProgressBar
+              value={progress}
+              className="mt-3"
+              indicatorClassName={
+                isOvertime ? 'bg-orange' : isActive ? 'bg-accent' : 'bg-orange'
+              }
+              label="Focus session progress"
+            />
 
-        <div className="no-drag mt-4 flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            className="h-9 flex-1"
-            onClick={onPauseResume}
-            disabled={busy}
-          >
-            {isActive ? <Pause /> : <Play className="fill-current" />}
-            {isActive ? 'Pause' : 'Resume'}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-9"
-            onClick={onMarkComplete}
-            disabled={busy}
-            title="Complete task"
-          >
-            <Check className="h-3.5 w-3.5 text-accent" />
-          </Button>
-          {focus.nextTask ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-9"
-              onClick={onNext}
-              disabled={busy}
-              title={`Skip to: ${focus.nextTask.title}`}
-            >
-              <SkipForward />
-            </Button>
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-9 text-danger hover:bg-danger-soft hover:text-danger"
-            onClick={onStop}
-            disabled={busy}
-            title="Stop focus and return to workspace"
-          >
-            <Square className="h-3 w-3 fill-current" />
-          </Button>
-        </div>
+            <div className="no-drag mt-4 flex items-center gap-1.5">
+              <Button
+                variant="primary"
+                size="sm"
+                className="h-9 flex-1"
+                onClick={onPauseResume}
+                disabled={busy}
+              >
+                {isActive ? <Pause /> : <Play className="fill-current" />}
+                {isActive ? 'Pause' : 'Resume'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9 px-2.5"
+                onClick={() =>
+                  setQuickPanel((p) => (p === 'extend' ? 'none' : 'extend'))
+                }
+                disabled={busy}
+                title="Add more time to estimate"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Time
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9 px-2.5 text-lilac"
+                onClick={() =>
+                  setQuickPanel((p) => (p === 'break' ? 'none' : 'break'))
+                }
+                disabled={busy}
+                title="Take a break"
+              >
+                <Coffee className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9"
+                onClick={onMarkComplete}
+                disabled={busy}
+                title="Complete task"
+              >
+                <Check className="h-3.5 w-3.5 text-accent" />
+              </Button>
+              {focus.nextTask ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9"
+                  onClick={onNext}
+                  disabled={busy}
+                  title={`Skip to: ${focus.nextTask.title}`}
+                >
+                  <SkipForward />
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-9 text-danger hover:bg-danger-soft hover:text-danger"
+                onClick={onStop}
+                disabled={busy}
+                title="Stop focus and return to workspace"
+              >
+                <Square className="h-3 w-3 fill-current" />
+              </Button>
+            </div>
+
+            {quickPanel === 'extend' ? (
+              <div className="no-drag mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-border-subtle bg-surface p-2">
+                <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Extend:
+                </span>
+                {[5, 10, 15, 20, 30].map((m) => (
+                  <Button
+                    key={m}
+                    variant="secondary"
+                    size="xs"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      setQuickPanel('none');
+                      onExtendTime(m);
+                    }}
+                    disabled={busy}
+                  >
+                    +{m}m
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
+            {quickPanel === 'break' ? (
+              <div className="no-drag mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-lilac/30 bg-lilac/10 p-2">
+                <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-wider text-lilac">
+                  Break:
+                </span>
+                {[5, 10, 15, 20, 30].map((m) => (
+                  <Button
+                    key={m}
+                    variant="secondary"
+                    size="xs"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      setQuickPanel('none');
+                      onStartBreak(m, `${m}m Break`);
+                    }}
+                    disabled={busy}
+                  >
+                    {m}m
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </>
+        )}
 
         {actionError ? (
           <p className="mt-2 text-[11px] text-danger" role="alert">
@@ -631,31 +904,22 @@ export function FocusExpanded({
         <SubtasksSection extras={extras} />
         <NotesSection extras={extras} />
 
-        {otherQueueTasks.length > 0 ? (
-          <section aria-label="Remaining queue" className="space-y-1.5">
-            <h3 className="text-[10.5px] font-semibold uppercase tracking-wider text-fg-subtle">
-              Remaining queue
-            </h3>
-            <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface">
-              {otherQueueTasks.map((queued) => (
-                <button
-                  key={queued.id}
-                  type="button"
-                  onClick={() => onSwitchTask(queued)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
-                >
-                  <Play className="h-3 w-3 shrink-0 text-fg-subtle" />
-                  <span className="min-w-0 flex-1 truncate">{queued.title}</span>
-                  {queued.estimated_duration ? (
-                    <span className="shrink-0 tabular-nums text-[10.5px] text-fg-subtle">
-                      {queued.estimated_duration}m
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : null}
+        <FocusQueueSection
+          tasks={queueTasks}
+          completedTasks={completedTasks}
+          projects={projects}
+          nextTaskId={focus.nextTask?.id ?? null}
+          contextLabel={focus.context?.label ?? null}
+          isLive
+          busy={busy}
+          onStartTask={onSwitchTask}
+          onAddTask={onAddQueueTask}
+          onToggleComplete={onToggleQueueTask}
+          onRenameTask={onRenameQueueTask}
+          onChangePriority={onChangeQueuePriority}
+          onRemoveFromQueue={onRemoveFromQueue}
+          onReorder={onReorderQueue}
+        />
       </div>
 
       <FooterActions

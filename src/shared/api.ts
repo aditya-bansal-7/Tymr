@@ -1,4 +1,5 @@
 import type {
+  EstimateChange,
   FocusSession,
   Project,
   Subtask,
@@ -11,6 +12,8 @@ import type { TaskStatus } from './constants';
 import type {
   AppInfo,
   ApplyTemplateInput,
+  BreakCompletedEvent,
+  BreakState,
   CreateNoteInput,
   CreateProjectInput,
   CreateSubtaskInput,
@@ -18,13 +21,17 @@ import type {
   CreateTemplateInput,
   CreateTemplateTaskInput,
   DataChangedEvent,
+  ExtendBreakInput,
+  ExtendFocusInput,
   FocusCompletedEvent,
+  FocusExpiredEvent,
   FocusTimerState,
   FocusWindowState,
   NavigateToTaskEvent,
   PomodoroCompletedEvent,
   PomodoroState,
   ShowMainWindowInput,
+  StartBreakInput,
   StartFocusInput,
   StartFocusListInput,
   StartPomodoroInput,
@@ -51,6 +58,7 @@ export interface TymrApi {
     toggle(id: string, completed: boolean): Promise<Task>;
     remove(id: string): Promise<void>;
     reorder(status: TaskStatus, orderedIds: string[]): Promise<Task[]>;
+    listEstimateChanges(taskId: string): Promise<EstimateChange[]>;
   };
   subtasks: {
     list(taskId: string): Promise<Subtask[]>;
@@ -77,10 +85,23 @@ export interface TymrApi {
     complete(): Promise<FocusTimerState>;
     skip(): Promise<FocusTimerState>;
     interrupt(): Promise<FocusTimerState>;
+    extend(input: ExtendFocusInput): Promise<FocusTimerState>;
+    continueOvertime(): Promise<FocusTimerState>;
     listSessions(taskId?: string): Promise<FocusSession[]>;
     getState(): Promise<FocusTimerState>;
     onState(callback: (state: FocusTimerState) => void): Unsubscribe;
     onCompleted(callback: (event: FocusCompletedEvent) => void): Unsubscribe;
+    onExpired(callback: (event: FocusExpiredEvent) => void): Unsubscribe;
+  };
+  breaks: {
+    start(input: StartBreakInput): Promise<BreakState>;
+    pause(): Promise<BreakState>;
+    resume(): Promise<BreakState>;
+    extend(input: ExtendBreakInput): Promise<BreakState>;
+    end(): Promise<BreakState>;
+    getState(): Promise<BreakState>;
+    onState(callback: (state: BreakState) => void): Unsubscribe;
+    onCompleted(callback: (event: BreakCompletedEvent) => void): Unsubscribe;
   };
   templates: {
     list(): Promise<Array<TaskTemplate & { tasks: TemplateTask[] }>>;

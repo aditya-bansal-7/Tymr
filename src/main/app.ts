@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, nativeTheme } from 'electron';
+import { app, BrowserWindow, Notification, dialog, nativeTheme } from 'electron';
 import started from 'electron-squirrel-startup';
 import { IPC } from '../shared/ipc';
 import { TIMER_TICK_INTERVAL_MS } from '../shared/constants';
 import { broadcast } from './broadcast';
 import { closeDatabase, initDatabase } from './database';
+import { createBreakRepository } from './database/breaks';
 import { createFocusRepository } from './database/focus';
 import { createNoteRepository } from './database/notes';
 import { createPomodoroRepository } from './database/pomodoro';
@@ -18,6 +19,7 @@ import {
   showFocusWindow,
 } from './focus-window';
 import { registerIpcHandlers } from './ipc/register';
+import { createBreakEngine } from './services/break-engine';
 import { createFocusEngine } from './services/focus-engine';
 import { createPomodoroEngine } from './services/pomodoro-engine';
 import { getThemeState, initTheme } from './theme';
@@ -91,6 +93,7 @@ function startApplication(): void {
   const subtasks = createSubtaskRepository(db);
   const notes = createNoteRepository(db);
   const focusRepo = createFocusRepository(db);
+  const breakRepo = createBreakRepository(db);
   const pomodoroRepo = createPomodoroRepository(db);
   const templates = createTemplateRepository(db);
   const settings = createSettingsRepository(db);
@@ -99,6 +102,16 @@ function startApplication(): void {
   configureFocusWindow({
     alwaysOnTop: settings.get('focusWindowAlwaysOnTop') !== 'false',
   });
+
+  const showDesktopNotification = (title: string, body: string): void => {
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title, body }).show();
+      }
+    } catch {
+      // Desktop notifications are best-effort.
+    }
+  };
 
   const focusEngine = createFocusEngine({
     repo: focusRepo,
@@ -110,6 +123,31 @@ function startApplication(): void {
       // Completed focus sessions update the task's tracked time in SQLite, so
       // notify every window to reload task data.
       broadcast(IPC.dataChanged, { entity: 'tasks' });
+    },
+    onExpired: (event) => {
+      broadcast(IPC.focusExpired, event);
+      showDesktopNotification(
+        'Estimated time is up',
+        `${event.taskTitle ?? 'Your task'} is still in progress. Choose how to continue.`,
+      );
+    },
+    onTaskChanged: () => broadcast(IPC.dataChanged, { entity: 'tasks' }),
+  });
+
+  const breakEngine = createBreakEngine({
+    repo: breakRepo,
+    tasks,
+    onState: (state) => broadcast(IPC.breakState, state),
+    onCompleted: (event) => {
+      broadcast(IPC.breakCompleted, event);
+      if (event.status === 'completed') {
+        showDesktopNotification(
+          'Break ended',
+          event.previousTaskTitle
+            ? `Ready to resume "${event.previousTaskTitle}"?`
+            : 'Ready to get back to work?',
+        );
+      }
     },
   });
 
@@ -128,6 +166,7 @@ function startApplication(): void {
     templates,
     focusRepo,
     focus: focusEngine,
+    breaks: breakEngine,
     pomodoro: pomodoroEngine,
     settings,
     databasePath: handle.filePath,
@@ -139,11 +178,13 @@ function startApplication(): void {
 
   // Recover persisted timer state before the renderer asks for it.
   const recoveredFocus = focusEngine.recover();
+  breakEngine.recover();
   pomodoroEngine.recover();
 
   ticker = setInterval(() => {
     try {
       focusEngine.tick();
+      breakEngine.tick();
       pomodoroEngine.tick();
     } catch (error) {
       console.error('[timer] tick failed:', error);

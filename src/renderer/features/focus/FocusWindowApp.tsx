@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TaskPriority, TaskStatus } from '../../../shared/constants';
 import type {
   FocusWindowState,
 } from '../../../shared/ipc';
@@ -7,6 +8,7 @@ import { getApi, toErrorMessage } from '../../api';
 import { useTask } from '../../hooks/useTask';
 import { useTaskExtras } from '../../hooks/useTaskExtras';
 import { focusTargetForTask } from '../../lib/focus';
+import { sortTasks } from '../../stores/task-store';
 import { useThemeStore } from '../../stores/theme-store';
 import { useTimerStore } from '../../stores/timer-store';
 import { FocusCompact } from './FocusCompact';
@@ -23,13 +25,27 @@ export function FocusWindowApp() {
   const initTheme = useThemeStore((state) => state.init);
   const initTimers = useTimerStore((state) => state.init);
   const focus = useTimerStore((state) => state.focus);
+  const breakState = useTimerStore((state) => state.breakState);
   const focusEvent = useTimerStore((state) => state.focusEvent);
+  const breakCompletedEvent = useTimerStore((state) => state.breakCompletedEvent);
   const clearFocusEvent = useTimerStore((state) => state.clearFocusEvent);
+  const clearBreakCompletedEvent = useTimerStore(
+    (state) => state.clearBreakCompletedEvent,
+  );
   const focusPause = useTimerStore((state) => state.focusPause);
   const focusResume = useTimerStore((state) => state.focusResume);
   const focusComplete = useTimerStore((state) => state.focusComplete);
   const focusNext = useTimerStore((state) => state.focusNext);
   const focusStart = useTimerStore((state) => state.focusStart);
+  const focusExtend = useTimerStore((state) => state.focusExtend);
+  const focusContinueOvertime = useTimerStore(
+    (state) => state.focusContinueOvertime,
+  );
+  const breakStart = useTimerStore((state) => state.breakStart);
+  const breakPause = useTimerStore((state) => state.breakPause);
+  const breakResume = useTimerStore((state) => state.breakResume);
+  const breakExtend = useTimerStore((state) => state.breakExtend);
+  const breakEnd = useTimerStore((state) => state.breakEnd);
 
   useEffect(() => initTheme(), [initTheme]);
   useEffect(() => initTimers(), [initTimers]);
@@ -39,6 +55,7 @@ export function FocusWindowApp() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [openTasks, setOpenTasks] = useState<Task[]>([]);
+  const [completedTasks, setCompletedTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
 
   const suppressCompletion = useRef(false);
@@ -63,7 +80,20 @@ export function FocusWindowApp() {
         api.tasks.list(),
         api.projects.list(),
       ]);
-      setOpenTasks(allTasks.filter((task) => task.status !== 'done'));
+      setOpenTasks(sortTasks(allTasks.filter((task) => task.status !== 'done')));
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      setCompletedTasks(
+        allTasks
+          .filter(
+            (task) =>
+              task.status === 'done' &&
+              task.completed_at?.slice(0, 10) === todayKey,
+          )
+          .sort((a, b) =>
+            (b.completed_at ?? '').localeCompare(a.completed_at ?? ''),
+          ),
+      );
       setProjects(allProjects);
     } catch {
       // Non-critical: the switch-task menu simply stays as it was.
@@ -203,17 +233,23 @@ export function FocusWindowApp() {
     if (busy) return;
     setBusy(true);
     setActionError(null);
-    const context = focus.context ?? completed?.context ?? null;
-    const contextRef = context ? { type: context.type, id: context.id } : null;
-    const ok = await focusStart(
-      nextTask.id,
-      focusTargetForTask(nextTask),
-      contextRef,
-    );
-    if (!ok) {
-      setActionError(useTimerStore.getState().error ?? 'Could not switch task');
-    } else {
-      setCompleted(null);
+    try {
+      const api = getApi();
+      const freshTask = (await api.tasks.get(nextTask.id)) ?? nextTask;
+      const context = focus.context ?? completed?.context ?? null;
+      const contextRef = context ? { type: context.type, id: context.id } : null;
+      const ok = await focusStart(
+        freshTask.id,
+        focusTargetForTask(freshTask),
+        contextRef,
+      );
+      if (!ok) {
+        setActionError(useTimerStore.getState().error ?? 'Could not switch task');
+      } else {
+        setCompleted(null);
+      }
+    } catch (err) {
+      setActionError(toErrorMessage(err));
     }
     setBusy(false);
   };
@@ -292,6 +328,115 @@ export function FocusWindowApp() {
     }
   };
 
+  const handleExtendTime = async (minutes: number): Promise<void> => {
+    if (busy || minutes <= 0) return;
+    setBusy(true);
+    setActionError(null);
+    const ok = await focusExtend(minutes);
+    if (!ok) {
+      setActionError(useTimerStore.getState().error ?? 'Could not extend time');
+    }
+    setBusy(false);
+  };
+
+  const handleContinueOvertime = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    const ok = await focusContinueOvertime();
+    if (!ok) {
+      setActionError(
+        useTimerStore.getState().error ?? 'Could not continue without estimate',
+      );
+    }
+    setBusy(false);
+  };
+
+  const handleStartBreak = async (
+    minutes: number,
+    label = 'Break',
+  ): Promise<void> => {
+    if (busy || minutes <= 0) return;
+    setBusy(true);
+    setActionError(null);
+    suppressCompletion.current = true;
+    const taskId = focus.taskId ?? completed?.taskId ?? null;
+    const ok = await breakStart(minutes * 60_000, label, taskId);
+    if (!ok) {
+      setActionError(useTimerStore.getState().error ?? 'Could not start break');
+    } else {
+      setCompleted(null);
+    }
+    setBusy(false);
+    window.setTimeout(() => {
+      suppressCompletion.current = false;
+    }, 400);
+  };
+
+  const handleBreakPauseResume = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    const ok =
+      breakState.status === 'active'
+        ? await breakPause()
+        : await breakResume();
+    if (!ok) {
+      setActionError(useTimerStore.getState().error ?? 'Could not update break');
+    }
+    setBusy(false);
+  };
+
+  const handleBreakExtend = async (minutes: number): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await breakExtend(minutes);
+    if (!ok) {
+      setActionError(useTimerStore.getState().error ?? 'Could not extend break');
+    }
+    setBusy(false);
+  };
+
+  const handleBreakEnd = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await breakEnd();
+    if (!ok) {
+      setActionError(useTimerStore.getState().error ?? 'Could not end break');
+    }
+    setBusy(false);
+  };
+
+  const handleResumePreviousFromBreak = async (): Promise<void> => {
+    const prevId =
+      breakState.previousTaskId ?? breakCompletedEvent?.previousTaskId ?? null;
+    if (!prevId || busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const api = getApi();
+      const prevTask = await api.tasks.get(prevId);
+      if (!prevTask) {
+        setActionError('Previous task no longer exists');
+      } else {
+        const ok = await focusStart(
+          prevTask.id,
+          focusTargetForTask(prevTask),
+          null,
+        );
+        if (!ok) {
+          setActionError(
+            useTimerStore.getState().error ?? 'Could not resume task',
+          );
+        } else {
+          clearBreakCompletedEvent();
+        }
+      }
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+    setBusy(false);
+  };
+
   const handleEditTask = async (): Promise<void> => {
     const taskId = focus.taskId ?? completed?.taskId;
     if (!taskId) return;
@@ -302,6 +447,159 @@ export function FocusWindowApp() {
         setWinState(next);
       }
       await api.window.showMain({ taskId, edit: true });
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+  };
+
+  const activeContext = focus.context ?? completed?.context ?? null;
+  const activeTaskId = focus.taskId ?? completed?.taskId ?? null;
+
+  const queueTasks = useMemo(() => {
+    const rotateAfterCurrent = (list: Task[]): Task[] => {
+      if (!activeTaskId) return list;
+      const idx = list.findIndex((t) => t.id === activeTaskId);
+      if (idx === -1) return list;
+      return [...list.slice(idx + 1), ...list.slice(0, idx)];
+    };
+
+    if (activeContext?.type === 'status') {
+      const inStatus = openTasks.filter((t) => t.status === activeContext.id);
+      return rotateAfterCurrent(inStatus);
+    }
+    if (activeContext?.type === 'project') {
+      const inProject = openTasks.filter((t) => t.project_id === activeContext.id);
+      return rotateAfterCurrent(inProject);
+    }
+    const today = openTasks.filter((t) => t.status === 'today' && t.id !== activeTaskId);
+    const rest = openTasks.filter((t) => t.status !== 'today' && t.id !== activeTaskId);
+    return [...today, ...rest];
+  }, [openTasks, activeContext, activeTaskId]);
+
+  const handleAddQueueTask = async (
+    title: string,
+    estimatedMinutes?: number | null,
+  ): Promise<boolean> => {
+    setActionError(null);
+    try {
+      const status: TaskStatus =
+        activeContext?.type === 'status' && activeContext.id !== 'done'
+          ? (activeContext.id as TaskStatus)
+          : 'today';
+      const projectId =
+        activeContext?.type === 'project' ? activeContext.id : null;
+      await getApi().tasks.create({
+        title,
+        status,
+        projectId,
+        estimatedDuration: estimatedMinutes ?? null,
+      });
+      await reloadLists();
+      return true;
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+      return false;
+    }
+  };
+
+  const handleToggleQueueTask = async (
+    taskId: string,
+    isDone: boolean,
+  ): Promise<void> => {
+    if (busy) return;
+    setActionError(null);
+    try {
+      await getApi().tasks.toggle(taskId, isDone);
+      await reloadLists();
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+  };
+
+  const handleRenameQueueTask = async (
+    taskId: string,
+    title: string,
+  ): Promise<void> => {
+    if (busy) return;
+    setActionError(null);
+    try {
+      await getApi().tasks.update(taskId, { title });
+      await reloadLists();
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+  };
+
+  const handleChangeQueuePriority = async (
+    taskId: string,
+    priority: TaskPriority,
+  ): Promise<void> => {
+    if (busy) return;
+    setActionError(null);
+    try {
+      await getApi().tasks.update(taskId, { priority });
+      await reloadLists();
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+  };
+
+  const handleRemoveFromQueue = async (taskId: string): Promise<void> => {
+    if (busy) return;
+    setActionError(null);
+    try {
+      await getApi().tasks.update(taskId, { status: 'backlog' });
+      await reloadLists();
+    } catch (err) {
+      setActionError(toErrorMessage(err));
+    }
+  };
+
+  const handleReorderQueue = async (
+    draggedId: string,
+    targetId: string,
+  ): Promise<void> => {
+    if (busy || draggedId === targetId) return;
+    const draggedTask = openTasks.find((t) => t.id === draggedId);
+    const targetTask = openTasks.find((t) => t.id === targetId);
+    if (!draggedTask || !targetTask) return;
+
+    const fromIndex = queueTasks.findIndex((t) => t.id === draggedId);
+    const toIndex = queueTasks.findIndex((t) => t.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reorderedQueue = [...queueTasks];
+    const [moved] = reorderedQueue.splice(fromIndex, 1);
+    reorderedQueue.splice(toIndex, 0, moved);
+
+    const targetStatus = targetTask.status;
+    setActionError(null);
+    try {
+      const api = getApi();
+      if (draggedTask.status !== targetStatus) {
+        await api.tasks.update(draggedId, { status: targetStatus });
+      }
+      const queueIdsInStatus = reorderedQueue
+        .filter((t) => t.id === draggedId || t.status === targetStatus)
+        .map((t) => t.id);
+      const otherIdsInStatus = openTasks
+        .filter(
+          (t) =>
+            t.status === targetStatus &&
+            t.id !== activeTaskId &&
+            !queueIdsInStatus.includes(t.id),
+        )
+        .map((t) => t.id);
+      const currentTask = activeTaskId
+        ? openTasks.find((t) => t.id === activeTaskId)
+        : null;
+      const orderedIds =
+        currentTask && currentTask.status === targetStatus
+          ? [currentTask.id, ...queueIdsInStatus, ...otherIdsInStatus]
+          : [...queueIdsInStatus, ...otherIdsInStatus];
+
+      await api.tasks.reorder(targetStatus, orderedIds);
+      await reloadLists();
     } catch (err) {
       setActionError(toErrorMessage(err));
     }
@@ -318,7 +616,10 @@ export function FocusWindowApp() {
     return (
       <FocusCompact
         focus={focus}
+        breakState={breakState}
         completed={completed}
+        projectName={projectName}
+        queueCount={queueTasks.length}
         busy={busy}
         onPauseResume={() => void handlePauseResume()}
         onStop={() => void handleStop()}
@@ -326,6 +627,13 @@ export function FocusWindowApp() {
         onClose={() => void handleClose()}
         onMarkComplete={() => void handleMarkComplete()}
         onStartNext={() => void handleStartNext()}
+        onExtendTime={(min) => void handleExtendTime(min)}
+        onContinueOvertime={() => void handleContinueOvertime()}
+        onStartBreak={(min, label) => void handleStartBreak(min, label)}
+        onBreakPauseResume={() => void handleBreakPauseResume()}
+        onBreakExtend={(min) => void handleBreakExtend(min)}
+        onBreakEnd={() => void handleBreakEnd()}
+        onResumePreviousFromBreak={() => void handleResumePreviousFromBreak()}
         onOpenDashboard={() => void handleOpenDashboard()}
       />
     );
@@ -334,12 +642,17 @@ export function FocusWindowApp() {
   return (
     <FocusExpanded
       focus={focus}
+      breakState={breakState}
+      breakCompletedEvent={breakCompletedEvent}
       completed={completed}
       windowState={winState}
       task={task}
       projectName={projectName}
+      projects={projects}
       extras={extras}
       openTasks={openTasks}
+      queueTasks={queueTasks}
+      completedTasks={completedTasks}
       busy={busy}
       actionError={actionError}
       onPauseResume={() => void handlePauseResume()}
@@ -351,6 +664,20 @@ export function FocusWindowApp() {
       onMarkComplete={() => void handleMarkComplete()}
       onSwitchTask={(nextTask) => void handleSwitchTask(nextTask)}
       onStartNext={() => void handleStartNext()}
+      onExtendTime={(min) => void handleExtendTime(min)}
+      onContinueOvertime={() => void handleContinueOvertime()}
+      onStartBreak={(min, label) => void handleStartBreak(min, label)}
+      onBreakPauseResume={() => void handleBreakPauseResume()}
+      onBreakExtend={(min) => void handleBreakExtend(min)}
+      onBreakEnd={() => void handleBreakEnd()}
+      onResumePreviousFromBreak={() => void handleResumePreviousFromBreak()}
+      onDismissBreakEnded={clearBreakCompletedEvent}
+      onAddQueueTask={handleAddQueueTask}
+      onToggleQueueTask={handleToggleQueueTask}
+      onRenameQueueTask={handleRenameQueueTask}
+      onChangeQueuePriority={handleChangeQueuePriority}
+      onRemoveFromQueue={handleRemoveFromQueue}
+      onReorderQueue={handleReorderQueue}
       onTogglePin={() => void handleTogglePin()}
       onClose={() => void handleClose()}
     />
